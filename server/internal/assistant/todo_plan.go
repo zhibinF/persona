@@ -291,6 +291,10 @@ func (s *Service) editTodoWithCloseActivity(ctx context.Context, id string, e db
 }
 
 func (s *Service) editTodoWithBlockers(ctx context.Context, id string, e db.TodoEdit, checkActivity bool, blockers todoBlockerBindings) (Todo, error) {
+	if projectTaskID(id) && e.Project != nil && strings.TrimSpace(*e.Project) == "" {
+		return Todo{}, errors.New("a project to-do must belong to a project")
+	}
+
 	return s.editTodoChecked(ctx, id, e, checkActivity, blockers, nil)
 }
 

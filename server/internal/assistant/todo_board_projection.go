@@ -58,7 +58,9 @@ func buildTodoBoardProjectionWithOptions(items []listedTodo, directions map[stri
 		needsYou := sec == boardSectionNeedsYou && !item.Quiet
 		if item.View != nil {
 			rank = item.View.Rank
-			needsYou = projectionViewNeedsYou(*item.View, item.Quiet)
+			if !projectTaskID(item.ID) {
+				needsYou = projectionViewNeedsYou(*item.View, item.Quiet)
+			}
 		}
 		itemType := strings.TrimSpace(item.ItemType)
 		if itemType == "" {
@@ -314,6 +316,16 @@ func isBoardOpenSection(section assistantwire.TodoBoardSectionKey) bool {
 // classifyBoardSection maps a listedTodo to a board section and a deterministic
 // sub-section priority, respecting the server-computed todo_view when present.
 func classifyBoardSection(t listedTodo) (section assistantwire.TodoBoardSectionKey, subOrder int) {
+	if projectTaskID(t.ID) && t.DoneAt == nil && !t.Cancelled() && t.SomedayUntil == nil {
+		switch projectStatus(t.Todo) {
+		case "delivered", "blocked":
+			return boardSectionNeedsYou, 0
+		case "working":
+			return boardSectionInProgress, 0
+		default:
+			return boardSectionTodo, 0
+		}
+	}
 	if t.stateSection != "" {
 		if t.stateSection == string(assistantwire.TodoListSectionWorking) {
 			return boardSectionInProgress, 0

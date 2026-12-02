@@ -51,6 +51,7 @@ type AssistantMachine struct {
 
 // AssistantClaudeMD is the assistant directory's CLAUDE.md (assistant/claude_md).
 type AssistantClaudeMD struct {
+	ProjectTasks bool
 	WorkGuide    bool
 	ModelLed     bool
 	Owner        string // "" is "user"
@@ -1340,4 +1341,12 @@ func RenderSegmentHandoff(h SegmentHandoff) string { return render("assistant/se
 // Empty and Chinese retain the original default bytes; Japanese and English are the other supported branches.
 func RenderSegmentSummary(language string) string {
 	return render("assistant/segment_summary", struct{ Language string }{Language: language})
+}
+
+func ProjectRecorder(preferences string) string {
+	return render("assistant/project_recorder", preferences)
+}
+
+func ProjectAssignment(notes, assignment string) string {
+	return render("assistant/project_assignment", struct{ Notes, Assignment string }{notes, assignment})
 }

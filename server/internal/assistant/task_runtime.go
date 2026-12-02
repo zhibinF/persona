@@ -85,6 +85,7 @@ func (t Todo) hasTaskRuntime() bool { return t.Phase != "" || t.WaitState != nil
 func (st todoStage) hasTaskRuntime() bool { return st.Phase != "" || st.WaitState != nil }
 
 func (st todoStage) applyRuntime(t *Todo) {
+	t.Recorders = st.Recorders
 	t.Phase, t.WaitState, t.runtimeAt = st.Phase, st.WaitState, st.RuntimeAt
 	t.runtimeObservedWait, t.runtimeBlock = st.ObservedWait, st.BlockedReport
 	t.mergeTrain = st.MergeTrain

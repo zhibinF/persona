@@ -67,6 +67,9 @@ func (s *Service) startPlanWithReleaseOptions(ctx context.Context, id string, ed
 	if ownerStarts(ctx) && (p.State == planStarted || p.State == planDismissed && p.Resolution == planResolutionCovered) {
 		return p, nil
 	}
+	if slices.ContainsFunc(p.Tasks, func(t PlanTask) bool { return projectTaskID(t.ReuseTodo) }) && !ownerStarts(ctx) {
+		return nil, planInvalid{errors.New("this project task needs the owner's Start on the plan card")}
+	}
 	from := p.State
 	if from != planOpen && (automatic == nil || automatic.replacement == nil || !failedAutomaticRelease(p)) {
 		return nil, errPlanNotOpen
@@ -446,7 +449,7 @@ func (s *Service) startPlanWithReleaseOptions(ctx context.Context, id string, ed
 		s.restage(ctx, todo.ID, func(st *todoStage) { st.Readonly = t.Readonly })
 		// The planning lead owns its task from the first dispatch; main owns its own plans. A task leader's worker
 		// keeps its leader Agent through supervisors[i].
-		if sup := supervisors[i]; sup != "" {
+		if sup := supervisors[i]; sup != "" && !projectTaskID(todo.ID) {
 			if t.Parent == "" && t.ReuseTodo == "" && sup != p.Conversation {
 				s.taskCard(ctx, sup, todo.ID, "")
 			}
@@ -730,6 +733,9 @@ func (s *Service) reusableTodo(ctx context.Context, conversation, id string, tak
 		return nil, notReusable(id, "its start is being remedied in the tab its computer keeps: use task_retry")
 	}
 	for _, a := range t.Agents {
+		if projectTaskID(id) {
+			break
+		} // independent executions can share this card
 		if a.ReleasedAt != nil || a.DismissedAt != nil {
 			continue
 		}
@@ -961,6 +967,16 @@ func (s *Service) takeTodoForTask(ctx context.Context, planID, conversation stri
 	id := task.ReuseTodo
 	if err := s.claimTodoTakeover(id); err != nil {
 		return Todo{}, err
+	}
+	if projectTaskID(id) {
+		todo, err := s.taskTodoForConversation(conversation, id)
+		if err == nil && (todo.DoneAt != nil || todo.Project == "" || todo.Project != task.Project) {
+			err = errors.New("the project to-do changed; prepare another plan")
+		}
+		if err != nil {
+			s.releaseTakenTodo(id)
+		}
+		return todo, err
 	}
 	var stopped []TodoAgent
 	var err error

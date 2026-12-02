@@ -106,6 +106,10 @@ function firstNoteLine(value: string): string {
 /** The latest report and its own moment, never a summary paired with an unrelated status change. */
 function latestProgress(todo: Todo, lookup: SessionLookup): Progress | undefined {
   const candidates: Progress[] = [];
+  for (const recorder of todo.project_recorders ?? []) {
+    const note = recorder.notes?.at(-1);
+    if (note) candidates.push({ at: note.at, text: note.text });
+  }
   const reportAt = timestamp(todo.supervision?.progress?.at);
   const report = oneLine(progressLine(todo.supervision));
   if (reportAt && report) candidates.push({ at: reportAt, text: report });
@@ -542,8 +546,9 @@ export function TodoBoard({
                         {row.direction.label}
                       </span>
                     )}
-                    {row.waiting && <Tag tone="attention"><span data-testid="board-owner">{waitName("owner")}</span></Tag>}
-                    {isV2 && !row.waiting && row.statusCue && (
+                    {row.todo.project_status && <Tag tone="neutral">{t(`todos.project_state_${row.todo.project_status}`)}</Tag>}
+                    {!row.todo.project_status && row.waiting && <Tag tone="attention"><span data-testid="board-owner">{waitName("owner")}</span></Tag>}
+                    {!row.todo.project_status && isV2 && !row.waiting && row.statusCue && (
                       <span data-testid="board-status-cue" className={cx("shrink-0 text-submeta whitespace-nowrap", row.statusCue.toneClass)}>
                         {row.statusCue.label}
                       </span>

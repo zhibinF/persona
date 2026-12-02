@@ -1799,3 +1799,13 @@ Agents started manually in Agents have no to-do, or a to-do with empty `origin`,
 4. Watch and lock screen show only the dock and Needs you.
 5. Polish the interface, UI, and interactions to chart-topping App quality: compare light / dark screenshots to the prototype at every step, with smooth state transitions and animations.
 6. Do not change or demote Agents or the top-bar switch.
+
+## Owner-confirmed project tasks (fork)
+
+Set `PERSONA_PROJECT_TASKS=1` on the Assistant manager to use this workflow in its main conversation. The default is off. Existing project-task cards retain their confirmation rules and recorders. The feature uses the existing machine connection, workspace admission, Agent launcher, to-do storage and Web project board.
+
+The main conversation can answer or search directly. To record work it selects a knowledge-base project (create one with the owner if needed) and invokes `todo_create` with context and acceptance criteria. Recording a card starts zero workers. To dispatch, submit `task_plan` with the card's `todo_id`, machine, directory, assignment and `done_when`. Even a read-only or previously trusted assignment waits for the owner's Start. To add a reviewer, submit another plan for that card. A failed start leaves the card open. A follow-up through `agent_send` shows the proposed message for owner approval.
+
+Each linked worker has a separate, persistent read-only recorder identified by the machine and session. The manager reads transcript increments and calls its configured `inbox.judge` model with no action tools. Configure that model under Model settings. `PERSONA_PROJECT_RECORDER_INSTRUCTIONS` adds instructions about how to summarize. The recorder retains the source item number and timestamp for milestones, decisions and blockers. Delivery generates a notice and suggestion. The owner can ask the main conversation to read the card and advise, continue with an existing worker, add another, or mark the card complete. The Web project board shows the aggregate state and the card shows each worker's history.
+
+Acceptance uses synthetic projects, worker sessions and model responses, plus a disposable PostgreSQL database. Run `go test ./internal/assistant -run '^TestProjectWorkflow' -count=1` from the server checkout. The PostgreSQL case requires a dedicated throwaway `PERSONA_TEST_DATABASE_URL`; the repository test helper clears that database. From the Web checkout build the client, then run `npx playwright test project-task-recorders.spec.ts` for the mock-backed browser scenarios.

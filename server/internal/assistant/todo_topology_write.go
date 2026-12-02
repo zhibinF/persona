@@ -286,7 +286,7 @@ func (s *Service) insertToolTodo(ctx context.Context, row db.TodoRow, plan db.To
 	}
 	var duplicate Todo
 	updated, err := s.writeTodoTopology(ctx, nil, func(w *todoTopologyWrite) error {
-		if t, ok := s.openTodoLike(row.Title, row.Kind, plan); ok {
+		if t, ok := s.openTodoLike(row.Title, row.Kind, plan, row.ID); ok {
 			duplicate = t
 			if err := w.lockTodos(ctx, []string{t.ID}); err != nil {
 				return err

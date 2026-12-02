@@ -377,8 +377,9 @@ type reportBook struct {
 }
 
 type todoStage struct {
-	Stage string `json:"stage"`
-	Kind  string `json:"stage_kind,omitempty"`
+	Recorders []projectRecorder `json:"project_recorders,omitempty"`
+	Stage     string            `json:"stage"`
+	Kind      string            `json:"stage_kind,omitempty"`
 	// CreationRun is the attempt that sent the task's creation ID to the node.
 	CreationRun *db.TodoRun `json:"creation_run,omitempty"`
 	// Readonly: its latest start handed it out read-only; Change: a reply showed a change made without its PR's link (a
@@ -418,7 +419,7 @@ const reportStagesKey = db.TodoStagesKey
 
 // empty: st keeps nothing (its row can go).
 func (st todoStage) empty() bool {
-	return st.Stage == "" && st.Kind == "" && !st.Readonly && !st.Change && st.PR == "" && len(st.PRs) == 0 && st.Delivery == nil &&
+	return len(st.Recorders) == 0 && st.Stage == "" && st.Kind == "" && !st.Readonly && !st.Change && st.PR == "" && len(st.PRs) == 0 && st.Delivery == nil &&
 		st.Deploy == nil && !st.Verified && st.Check == nil && st.PRStatus == nil && len(st.EarlierPRStatus) == 0 && st.CreationRun == nil && !st.hasTaskRuntime()
 }
 

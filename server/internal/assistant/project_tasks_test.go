@@ -1,0 +1,212 @@
+package assistant
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nwverse/persona/server/internal/db"
+	"github.com/nwverse/persona/server/internal/kb"
+	"github.com/nwverse/persona/server/internal/proto"
+)
+
+func TestProjectWorkflowOwnerStart(t *testing.T) {
+	t.Run("memory", func(t *testing.T) { checkProjectWorkflow(t, nil) })
+	t.Run("postgres", func(t *testing.T) { checkProjectWorkflow(t, todoTestDB(t)) })
+}
+func checkProjectWorkflow(t *testing.T, database *db.DB) {
+	t.Setenv("PERSONA_PROJECT_TASKS", "1")
+	f := newFakeHub().withMachine()
+	f.sessions["box"] = nil
+	f.ownModels = true
+	f.hello.KB = &KBSettings{}
+	var s *Service
+	if database == nil {
+		s = withSettings(t, f, New(Options{Hub: f, Logf: testLogf(t), KB: &KBOptions{Dir: t.TempDir()}}))
+		t.Cleanup(s.kbEnd)
+	} else {
+		s = newKBServiceOn(t, f, database)
+	}
+	s.mainPlansWait = false
+	s.briefsOptional = false
+	f.startReply = func(_ map[string]any, session *proto.Session) *proto.StartInstead {
+		session.SessionID = "worker-" + session.SessionID
+		return nil
+	}
+	setSettings(t, s, func(cfg *Settings) { cfg.Main = "conv1"; cfg.MachineID = "server" })
+	ctx := context.Background()
+	if _, err := s.toolTodoCreate(ctx, "server", "conv1", json.RawMessage(`{"title":"Release notes"}`)); err == nil {
+		t.Fatal("missing project accepted")
+	}
+	if _, err := kbEng(t, s).Apply(kb.KindProject, "Example", kb.Update{Name: "Example", Kind: "long"}); err != nil {
+		t.Fatal(err)
+	}
+	raw := json.RawMessage(`{"title":"Release notes","project":"Example","notes":"Context and acceptance: cover all changes."}`)
+	for range 2 {
+		if _, err := s.toolTodoCreate(ctx, "server", "conv1", raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	card := onlyTodo(s)
+	if !projectTaskID(card.ID) || card.Project == "" || len(card.Agents) != 0 || card.Supervision != nil {
+		t.Fatalf("draft: %+v", card)
+	}
+	if _, err := s.runTool(ctx, "server", "conv1", "agent_start", json.RawMessage("{}")); err == nil {
+		t.Fatal("unconfirmed direct start allowed")
+	}
+	for i := 0; i < 2; i++ {
+		args := reuseArgs(true, card.ID)
+		if i == 1 {
+			args = json.RawMessage(strings.ReplaceAll(string(args), "把 1.3 版发出去", "Review the release notes"))
+		}
+		result, err := s.toolTaskPlanFrom(ctx, "server", "conv1", args)
+		if err != nil {
+			t.Fatalf("plan %d: %v", i, err)
+		}
+		if !strings.Contains(result, "needs the user's Start") {
+			t.Fatalf("did not wait for owner: %s", result)
+		}
+		id := strings.Fields(result)[1]
+		if _, err := s.startPlan(ctx, id, nil, false); err == nil {
+			t.Fatal("automatic start accepted")
+		}
+		if got := len(todoNow(s, card.ID).Agents); got != i {
+			t.Fatalf("started before confirmation: %d", got)
+		}
+		w := request(s, "POST", "/api/v1/task-plans/"+id+"/start", "{}")
+		if w.Code != 200 {
+			t.Fatalf("owner start: %d %s", w.Code, w.Body)
+		}
+		waitFor(t, "new worker linked", func() bool { return len(todoNow(s, card.ID).Agents) == i+1 })
+		if again := request(s, "POST", "/api/v1/task-plans/"+id+"/start", "{}"); again.Code != 200 {
+			t.Fatalf("duplicate confirm: %s", again.Body)
+		}
+	}
+	got := todoNow(s, card.ID)
+	if got.Supervision != nil || !got.Agents[0].active() || !got.Agents[1].active() || todoCount(s) != 1 {
+		t.Fatalf("joined workers: %+v", got)
+	}
+	if s, ok := s.ensureSupervisor(ctx, got.ID); ok {
+		t.Fatalf("unexpected automatic supervisor: %+v", s)
+	}
+	if autoDoneSkip(got, time.Now(), true) != "owner_decides" {
+		t.Fatal("task could auto-close")
+	}
+	// Exercise persisted observation, owner notification and the same worker after a manager reload.
+	worker := got.Agents[0]
+	f.setSessions(worker.MachineID, proto.Session{MachineID: worker.MachineID, SessionID: worker.SessionID, Agent: "claude", State: proto.StateIdle, Status: proto.StatusIdle, Cwd: worker.Cwd})
+	f.mu.Lock()
+	f.items = []proto.Item{{Seq: 1, TS: time.Now().UTC(), Role: "assistant", Kind: "text", Text: "The release notes are ready."}}
+	f.mu.Unlock()
+	model := projectTestModel(`{"state":"delivered","next":"Review the notes","notes":[{"seq":1,"kind":"delivery","text":"Release notes prepared"}]}`)
+	if err := s.observeProjectWorker(ctx, todoNow(s, card.ID), worker, projectTestModel("invalid response")); err == nil {
+		t.Fatal("failed recorder response accepted")
+	}
+	stalled := todoNow(s, card.ID).Recorders
+	if len(stalled) != 1 || !stalled[0].WaitingForModel || stalled[0].Cursor != 0 {
+		t.Fatalf("unread evidence after failure: %+v", stalled)
+	}
+	for range 2 {
+		if err := s.observeProjectWorker(ctx, todoNow(s, card.ID), worker, model); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.mu.Lock()
+	notices := 0
+	for _, push := range f.pushes {
+		if strings.HasPrefix(push.RelatedKey, "project-delivery:"+card.ID+":") {
+			notices++
+		}
+	}
+	f.mu.Unlock()
+	if notices != 1 {
+		t.Fatalf("want one delivery notice after polling twice, got %d", notices)
+	}
+	saved := todoNow(s, card.ID)
+	if len(saved.Recorders) != 1 || len(saved.Recorders[0].Notes) != 1 || saved.Recorders[0].Notice != "" || projectStatus(saved) != "working" {
+		t.Fatalf("stored record: %+v", saved.Recorders)
+	}
+	response, err := s.toolTodoGet(ctx, "server", "conv1", json.RawMessage(`{"id":"`+card.ID+`"}`))
+	if err != nil || !strings.Contains(response, "Review the notes") {
+		t.Fatalf("main cannot read recorded advice: %s %v", response, err)
+	}
+	if database != nil {
+		fresh := newKBServiceOn(t, f, database)
+		if err := fresh.ensureTodosLoaded(ctx); err != nil {
+			t.Fatal(err)
+		}
+		recovered := todoNow(fresh, card.ID)
+		if len(recovered.Recorders) != 1 || recovered.Recorders[0].Cursor != 1 || len(recovered.Agents) != 2 {
+			t.Fatalf("reloaded card: %+v", recovered)
+		}
+	}
+	for _, allow := range []bool{false, true} {
+		ack := make(chan error, 1)
+		go func() {
+			args, _ := json.Marshal(map[string]string{"machine": worker.MachineID, "session_id": worker.SessionID, "text": "Please review"})
+			_, err := s.runTool(ctx, "server", "conv1", "agent_send", args)
+			ack <- err
+		}()
+		ix := waitAgentModesCard(t, s)
+		if !ix.OwnerProposal || !strings.Contains(ix.Summary, "Please review") {
+			t.Fatal("proposal lacks the message")
+		}
+		answerAgentModesCard(t, s, ix.ID, proto.Resolution{Allow: &allow})
+		err := <-ack
+		if (err == nil) != allow {
+			t.Fatalf("send with approval=%v: %v", allow, err)
+		}
+	}
+	f.mu.Lock()
+	sent := 0
+	for _, msg := range f.agentSent {
+		if msg["text"] == "Please review" {
+			sent++
+		}
+	}
+	f.mu.Unlock()
+	if sent != 1 {
+		t.Fatalf("want exactly one worker message, got %d", sent)
+	}
+	api := request(s, "GET", "/api/v1/todos", "")
+	if api.Code != 200 || !strings.Contains(api.Body.String(), `"project_status":"working"`) || !strings.Contains(api.Body.String(), "Release notes prepared") {
+		t.Fatalf("project card API: %d %s", api.Code, api.Body)
+	}
+
+}
+
+type projectTestModel string
+
+func (m projectTestModel) JSON(_ context.Context, _, _ string, out any) error {
+	return json.Unmarshal([]byte(m), out)
+}
+
+func TestProjectWorkflowRecorder(t *testing.T) {
+	at := time.Now().UTC()
+	e := []recorderEvidence{{Seq: 3, At: at, Role: "assistant", Kind: "text", Text: "Delivered the notes."}}
+	r := projectRecorder{Machine: "box", Session: "author", State: "working"}
+	model := projectTestModel(`{"state":"delivered","next":"Review the notes","notes":[{"seq":3,"kind":"delivery","text":"Notes delivered"},{"seq":200,"kind":"decision","text":"Unknown"}]}`)
+	next, err := summarizeProjectWorker(context.Background(), model, Todo{Title: "Notes"}, r, proto.StateIdle, e, "en")
+	if err != nil || len(next.Notes) != 1 || !next.Notes[0].At.Equal(at) || next.Notice == "" || next.Next == "" {
+		t.Fatalf("record=%+v err=%v", next, err)
+	}
+	for _, runtime := range []string{proto.StateWorking, proto.StateNeedsYou} {
+		held, err := summarizeProjectWorker(context.Background(), model, Todo{}, r, runtime, e, "en")
+		if err != nil || held.Notice != "" || held.State == "delivered" {
+			t.Fatalf("early delivery: %+v %v", held, err)
+		}
+	}
+	card := Todo{Agents: []TodoAgent{{MachineID: "box", SessionID: "author"}, {MachineID: "box", SessionID: "reviewer"}}, Recorders: []projectRecorder{next}}
+	if projectStatus(card) != "working" {
+		t.Fatal("reviewer is still at work")
+	}
+	card.Recorders = append(card.Recorders, projectRecorder{Machine: "box", Session: "reviewer", State: "delivered"})
+	if section, _ := classifyBoardSection(listedTodo{Todo: Todo{ID: "todo_sp_check", Agents: card.Agents, Recorders: card.Recorders}}); section != boardSectionNeedsYou {
+		t.Fatalf("board placement: %s", section)
+	}
+	if projectStatus(card) != "delivered" {
+		t.Fatal("both workers delivered")
+	}
+}

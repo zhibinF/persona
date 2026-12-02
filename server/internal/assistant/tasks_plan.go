@@ -17,6 +17,7 @@ import (
 	"github.com/nwverse/persona/server/internal/deeplink"
 	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/identity"
+	"github.com/nwverse/persona/server/internal/prompts"
 	"github.com/nwverse/persona/server/internal/proto"
 )
 
@@ -82,6 +83,29 @@ func (s *Service) taskPlanFrom(ctx context.Context, machine, sessionID string, a
 			}
 			contracts = append(contracts, contract)
 			t.PlanTask.ReuseTodo = strings.TrimSpace(t.TodoID)
+			if projectTasksEnabled() && s.isMain(ctx, sessionID) || projectTaskID(t.PlanTask.ReuseTodo) {
+				if !projectTaskID(t.PlanTask.ReuseTodo) || t.Continues != "" || strings.TrimSpace(t.Machine) == "" || strings.TrimSpace(t.Cwd) == "" || len(cleanDoneWhen(t.DoneWhen)) == 0 {
+					return "", errors.New("create a project to-do first, then propose its todo_id, machine, cwd and acceptance criteria")
+				}
+				if err := s.ensureTodosLoaded(ctx); err != nil {
+					return "", err
+				}
+				card, err := s.taskTodoForConversation(sessionID, t.PlanTask.ReuseTodo)
+				if err != nil {
+					return "", err
+				}
+				if t.Role != "" && t.Role != "worker" {
+					return "", errors.New("project task executions use the worker role")
+				}
+				t.Role = "worker"
+				if t.Goal == "" {
+					t.Goal = t.Title
+				}
+				t.Project = card.Project
+				if card.Notes != "" {
+					t.Prompt = prompts.ProjectAssignment(card.Notes, t.Prompt)
+				}
+			}
 			t.PlanTask.Parent = "" // the hub's, set only for a task leader's workers
 			t.PlanTask.Supervisor = lead
 			t.PlanTask.WriteScope = nil
@@ -581,7 +605,7 @@ func (s *Service) taskPlanFrom(ctx context.Context, machine, sessionID string, a
 	// Private hand-off policy, request prerequisites, implicit health detours and real owner steps still
 	// hold the plan. Ordinary conversations still need their existing auto-start authorization.
 	step := planOwnerStep(p.Tasks)
-	needsOwner := policy.ConfirmOutbound || step != "" ||
+	needsOwner := slices.ContainsFunc(p.Tasks, func(t PlanTask) bool { return projectTaskID(t.ReuseTodo) }) || policy.ConfirmOutbound || step != "" ||
 		slices.ContainsFunc(p.Tasks, func(task PlanTask) bool {
 			return task.RequestGate != "" || task.continuationNeedsOwner(orchestrates)
 		})

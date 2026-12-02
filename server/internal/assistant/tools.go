@@ -504,6 +504,27 @@ func (s *Service) runTool(ctx context.Context, machine, self, name string, args 
 		if strings.TrimSpace(a.Text) == "" {
 			return "", fmt.Errorf("text is empty")
 		}
+		if projectTasksEnabled() {
+			if err := s.ensureTodosLoaded(ctx); err != nil {
+				return "", fmt.Errorf("cannot verify the worker's project before sending: %w", err)
+			}
+		}
+		if target, ok := s.taskOf(ctx, am.ID, c.SessionID); ok && projectTaskID(target.ID) {
+			if !s.isMain(ctx, self) {
+				return "", errors.New("only the owner or main conversation may send to this project worker")
+			}
+			if a.Task != nil || a.Handoff != nil {
+				return "", errors.New("use a project task plan for a new assignment")
+			}
+			if err := s.confirmProjectMessage(ctx, machine, self, target, c.SessionID, a.Text, args); err != nil {
+				return "", err
+			}
+			current, ok := s.taskOf(ctx, am.ID, c.SessionID)
+			if !ok || current.ID != target.ID {
+				return "", errors.New("the project worker changed while the message was awaiting approval")
+			}
+			ctx = context.WithValue(ctx, ownerConfirmedKey{}, true)
+		}
 		var handoff *preparedHandoff
 		if a.Handoff != nil {
 			if a.Task != nil || a.Resume || c.Status == proto.StatusOffline || stoppedAgent(c) || exitText(a.Text) {
@@ -849,6 +870,9 @@ func (s *Service) runTool(ctx context.Context, machine, self, name string, args 
 	case "agent_autoname_receipt":
 		return s.toolAgentAutonameReceipt(ctx, machine, self, args) // agent_naming_receipt.go
 	case "agent_start":
+		if projectTasksEnabled() && s.isMain(ctx, self) {
+			return "", errors.New("use task_plan with a project todo_id so the owner can confirm before launch")
+		}
 		wait, waitErr := agentWaitDuration(args)
 		if waitErr != nil {
 			return "", waitErr

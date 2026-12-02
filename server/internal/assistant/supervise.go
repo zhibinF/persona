@@ -666,6 +666,9 @@ func (s *Service) updateSupervisionLockedAt(ctx context.Context, id string, now 
 
 // updateSupervisionGuardedLockedAt is the guarded form with supervise.writeMu already held.
 func (s *Service) updateSupervisionGuardedLockedAt(ctx context.Context, id string, now time.Time, guard func(Todo) bool, change func(*Supervision) bool, closing *taskReviewClose, guards ...db.TodoSupervisionGuard) (Supervision, bool, error) {
+	if projectTaskID(id) {
+		return Supervision{}, false, errors.New("project executions are observed; only the owner can direct their next step")
+	}
 	t, ok := s.todoNow(id)
 	if !ok {
 		return Supervision{}, false, db.ErrTodoNotFound

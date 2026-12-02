@@ -57,12 +57,15 @@ type TodoAgent struct {
 }
 
 type Todo struct {
-	ID        string     `json:"id"`
-	Title     string     `json:"title"`
-	Notes     string     `json:"notes"`
-	DoneAt    *time.Time `json:"done_at"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	ProjectStatus   string            `json:"project_status,omitempty"`
+	ProjectWorkflow bool              `json:"project_workflow,omitempty"`
+	Recorders       []projectRecorder `json:"project_recorders,omitempty"`
+	ID              string            `json:"id"`
+	Title           string            `json:"title"`
+	Notes           string            `json:"notes"`
+	DoneAt          *time.Time        `json:"done_at"`
+	CreatedAt       time.Time         `json:"created_at"`
+	UpdatedAt       time.Time         `json:"updated_at"`
 	// Origin: the assistant conversation that opened it as a task; PlanID: the plan it came from (#930,
 	// docs/assistant/unified-entry.md). Empty for a todo made by hand.
 	Origin string `json:"origin,omitempty"`
@@ -893,6 +896,10 @@ func copyTodoLocked(t *Todo) Todo {
 // formatTodo is a todo as the apps get it: no dismissed agents, the active ones first (newest link first), then those
 // that worked for it (latest released first).
 func formatTodo(t Todo) Todo {
+	t.ProjectWorkflow = projectTaskID(t.ID)
+	if t.ProjectWorkflow {
+		t.ProjectStatus = projectStatus(t)
+	}
 	out := t
 	out.Delivery = currentDelivery(t)
 	out.StageDone = stageDone(t) // before the wire's done_by hides a cancellation
@@ -2374,7 +2381,7 @@ func (s *Service) failTodoIf(ctx context.Context, id, reason string, keep func(T
 		return false, err
 	}
 	s.todos.writing.Lock() // memory takes the rows in the order the store committed them (todoBook.writing)
-	if t, ok := s.todoNow(id); ok && t.isConcern() {
+	if t, ok := s.todoNow(id); ok && (t.isConcern() || projectTaskID(id)) {
 		s.todos.writing.Unlock()
 		return false, nil // an agent of a concern not starting does not close it (concerns.go)
 	}

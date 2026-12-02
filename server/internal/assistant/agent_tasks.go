@@ -77,6 +77,9 @@ func (s *Service) agentTaskSupervisor(ctx context.Context, conversation string) 
 // conversation's task stays unsupervised so its ordinary quiet notices are unchanged; superviseOpenTodoOf routes its
 // Agent's report through the reporter's own delivery path instead.
 func (s *Service) ensureSupervisor(ctx context.Context, id string) (Todo, bool) {
+	if projectTaskID(id) {
+		return Todo{}, false
+	}
 	t, ok := s.todoNow(id)
 	if !ok || t.DoneAt != nil {
 		return Todo{}, false

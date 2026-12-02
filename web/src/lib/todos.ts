@@ -126,7 +126,21 @@ export interface TaskResultReport {
   reason?: string;
 }
 
+export type ProjectTaskState = "ready" | "working" | "blocked" | "delivered" | "done";
+
+export interface ProjectRecorder {
+  waiting_for_model?: boolean;
+  machine: string;
+  session: string;
+  state: ProjectTaskState;
+  next?: string;
+  notes?: { seq: number; at: string; kind: "progress" | "decision" | "blocker" | "delivery"; text: string }[];
+}
+
 export interface Todo {
+  project_workflow?: boolean;
+  project_status?: ProjectTaskState;
+  project_recorders?: ProjectRecorder[];
   /** The current Agent result's reporting status, supplied by the hub. */
   result_report?: TaskResultReport;
   /** Hub projection on list and detail reads. Older hubs omit it. */

@@ -75,6 +75,7 @@ import { TodoDetailActions } from "./TodoDetailActions";
 import { DetailAuditDisclosure, ResponsibleSection, ThreadSection } from "./TodoDetailAudit";
 import { TodoAddPRBlockerForm, TodoDetailFocusBanner } from "./TodoDetailFocusBanner";
 import { TodoDetailHierarchy, useTodoDetailHierarchy } from "./TodoDetailHierarchy";
+import { ProjectRecorders } from "./ProjectRecorders";
 import { TodoImages } from "./TodoImages";
 import { TodoPlanEditor } from "./TodoPlanEditor";
 
@@ -1044,7 +1045,7 @@ export function TodoDetail({
 
       {/* Code task stages from the hub. Its PR link is not drawn again here: the repository links below are the one
           place a task's issues and PRs are shown (legacy ones included). */}
-      <TodoStageBar stage={todo.stage} stageKind={todo.stage_kind} done={todo.stage_done} className="mt-4" />
+      {todo.project_workflow ? <ProjectRecorders todo={todo} /> : <TodoStageBar stage={todo.stage} stageKind={todo.stage_kind} done={todo.stage_done} className="mt-4" />}
 
       {todo.origin && (todosV2 === true ? (hasLinkedAgents && <TaskCompletionCheck todo={todo} compact />) : <TaskCompletionCheck todo={todo} />)}
 

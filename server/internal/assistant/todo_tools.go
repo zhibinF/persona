@@ -224,6 +224,10 @@ func (s *Service) toolTodoGet(ctx context.Context, machine, self string, args js
 	if strings.TrimSpace(t.Notes) != "" {
 		b.WriteString("notes:\n" + clip(strings.TrimSpace(t.Notes), 4000) + "\n")
 	}
+	if len(t.Recorders) > 0 {
+		raw, _ := json.Marshal(t.Recorders)
+		fmt.Fprintf(&b, "Worker observations and suggested next steps: %s\n", raw)
+	}
 	if n := t.Supervision.unconfirmedOwnerInstructions(t.Agents); t.DoneAt == nil && n > 0 &&
 		s.canReviewLedger(ctx, self, t, t.Supervision) {
 		fmt.Fprintf(&b, "unconfirmed_owner_instructions: %d\n", n)
@@ -443,9 +447,19 @@ func (s *Service) toolTodoCreate(ctx context.Context, machine, self string, args
 	plan.PartOf, plan.After = links.PartOf, links.After
 	row := newPlannedTodo(title, strings.TrimSpace(a.Notes), plan)
 	row.Kind = kind
-	if t, ok := s.openTodoLike(title, kind, plan); ok {
+	if kind == "" && projectTasksEnabled() && s.isMain(ctx, self) {
+		if row.Project == "" {
+			return "", errors.New("choose an existing project or create it before recording this to-do")
+		}
+		row.ID = "todo_sp_" + randomHex(8)
+		row.Origin = self
+	}
+	if t, ok := s.openTodoLike(title, kind, plan, row.ID); ok {
 		if err := checkTodoCreateRetry(ctx, s.listTodoBlockers, t, row, bindings, blockers); err != nil {
 			return "", err
+		}
+		if projectTaskID(t.ID) {
+			return s.projectCardReceipt(ctx, t, self)
 		}
 		return "Already there, not created again: " + todoLine(t, now, loc), nil
 	}
@@ -468,6 +482,9 @@ func (s *Service) toolTodoCreate(ctx context.Context, machine, self string, args
 	t, duplicate, err := s.insertToolTodo(ctx, row, plan, bindings, blockers)
 	if err != nil {
 		return "", fmt.Errorf("the to-do could not be saved, nothing changed: %w", err)
+	}
+	if projectTaskID(t.ID) {
+		return s.projectCardReceipt(ctx, t, self)
 	}
 	switch {
 	case duplicate:
@@ -638,7 +655,7 @@ func (s *Service) toolTodoDone(ctx context.Context, machine, self, name string, 
 		if err := s.taskCloseActivityError(ctx, t, now); err != nil {
 			return "", s.taskCloseToolError(ctx, err, taskCloseGuideComplete)
 		}
-		needsConfirm = s.todoCompleteNeedsConfirm(ctx, t, self) || (core && externalRunActive(t.ExternalRun))
+		needsConfirm = projectTaskID(t.ID) || s.todoCompleteNeedsConfirm(ctx, t, self) || (core && externalRunActive(t.ExternalRun))
 	}
 	if needsConfirm {
 		key := "assistant-todos.reopen_card"
@@ -699,6 +716,10 @@ func (s *Service) confirmTodoCard(ctx context.Context, machine, self, tool, summ
 	if conv, ok := s.session(ctx, machine, self); ok {
 		ix.Cwd = conv.Cwd
 	}
+	if projectTaskID(todoID) {
+		ix.OwnerProposal = true
+		ctx = withCard(ctx, cardSecretForm)
+	}
 	r, err := s.ask(ctx, ix)
 	if errors.Is(err, errUserSpoke) {
 		return "The user wrote in the conversation instead of confirming: nothing changed.", nil
@@ -718,7 +739,7 @@ func (s *Service) confirmTodoCard(ctx context.Context, machine, self, tool, summ
 			}
 		}
 	}
-	if r.Allow == nil || !*r.Allow {
+	if r.Allow == nil || !*r.Allow || projectTaskID(todoID) && !r.UserAllowed() {
 		return outboundNotDone(r.Outcome(), "The user declined on the phone: nothing changed.", "nothing changed"), nil
 	}
 	return "", nil
@@ -752,7 +773,7 @@ func (s *Service) toolTodoArg(args json.RawMessage) (Todo, error) {
 
 // openTodoLike is an open todo with this title, the due date of plan and its project: a create retried (or a list of
 // to-dos handed in twice) is not made twice.
-func (s *Service) openTodoLike(title, kind string, plan db.TodoEdit) (Todo, bool) {
+func (s *Service) openTodoLike(title, kind string, plan db.TodoEdit, candidates ...string) (Todo, bool) {
 	probe := Todo{}
 	probe.setPlan(db.TodoRow{DueAt: plan.DueAt, DueDate: plan.DueDate})
 	if plan.Project != nil {
@@ -761,6 +782,9 @@ func (s *Service) openTodoLike(title, kind string, plan db.TodoEdit) (Todo, bool
 	s.todos.mu.RLock()
 	defer s.todos.mu.RUnlock()
 	for _, t := range s.todos.todos {
+		if len(candidates) > 0 && projectTaskID(candidates[0]) != projectTaskID(t.ID) {
+			continue
+		}
 		if t.DoneAt == nil && t.Kind == kind && strings.TrimSpace(t.Title) == title && t.DueDate == probe.DueDate && t.Project == probe.Project &&
 			(t.DueAt == nil) == (probe.DueAt == nil) && (t.DueAt == nil || t.DueAt.Equal(*probe.DueAt)) {
 			return formatTodo(copyTodoLocked(t)), true

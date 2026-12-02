@@ -913,6 +913,8 @@ type taskDoneCheck struct {
 // a turn (worked false: not known, a hub restarted since).
 func autoDoneSkip(t Todo, work time.Time, worked bool) string {
 	switch {
+	case projectTaskID(t.ID):
+		return "owner_decides"
 	case t.Origin == "":
 		return "not_a_task" // a todo the user made by hand: only they close it
 	case t.Cancelled():
