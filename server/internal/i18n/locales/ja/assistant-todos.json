@@ -1,4 +1,5 @@
 {
+  "summary_unavailable": "実行結果が届きました。現在は要約できません。結果を確認するか、自動再試行を待てます。",
   "close_active_refused": "タスク {id} を閉じられません。Agent「{agent}」にユーザーからの未完了の依頼があります（{activity}）。",
   "latest_owner_message": "この Agent へのユーザーの最新メッセージ：「{message}」",
   "close_active_choices": "Agent に作業の完了または監視・バックグラウンド作業の停止を依頼するか、task_scope で完了条件を調整してください。ユーザーがアプリでタスクを完了し、明示的に確認することもできます。needs_user の回答だけではこのガードは解除されません。",

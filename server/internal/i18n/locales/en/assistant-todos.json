@@ -1,4 +1,5 @@
 {
+  "summary_unavailable": "The worker has replied. The summary is temporarily unavailable. You can review the result now or wait for the next attempt.",
   "close_active_refused": "Task {id} cannot be closed. The user has an unfinished request in Agent “{agent}” ({activity}).",
   "latest_owner_message": "Latest owner message to this Agent: “{message}”",
   "close_active_choices": "Ask the Agent to finish or stop the follow-up, or use task_scope to adjust the completion criteria. The owner can also complete the task in the app and explicitly confirm closing despite this activity. A needs_user answer does not release this guard.",

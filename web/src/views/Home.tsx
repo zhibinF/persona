@@ -170,7 +170,7 @@ function Headline({ greeting, date, done, meetings, follow, failed, needs, runni
         <ul className="mt-2 space-y-1 text-card-title">
           {running.map((todo) => {
             const to = { name: "todos" as const, id: todo.id };
-            return <li key={todo.id}><a href={href(to)} onClick={(e) => onLinkClick(e, to)} className="text-accent-ink hover:underline">{todo.title}</a></li>;
+            return <li key={todo.id}><a href={href(to)} onClick={(e) => onLinkClick(e, to)} className="text-accent-ink hover:underline">{todo.title}</a>{todo.project_status === "summarizing" && <span className="ml-2 text-meta text-ink-2">{t("todos.project_state_summarizing")}</span>}</li>;
           })}
         </ul>
       )}

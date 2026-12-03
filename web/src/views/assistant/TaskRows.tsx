@@ -149,7 +149,7 @@ export function ProgressTaskRow({ card, conversation, activity, countsOpen, supe
   const conclusion = explicitConclusion || (!reportBeatsReply ? lastReply : undefined);
   const finishedDetail = explicitConclusion || lastReply;
   const todoFinished = Boolean((inFinished || finished) && (!todo || todo.done_at || accepted));
-  const detail = state === "cancelled" ? review?.note ?? todo?.done_reason ?? (receipt && field(receipt, "summary"))
+  const detail = todo?.project_status === "summarizing" ? t("todos.project_state_summarizing") : state === "cancelled" ? review?.note ?? todo?.done_reason ?? (receipt && field(receipt, "summary"))
     : todoFinished ? finishedDetail
     : conclusion ?? limit ?? liveLine ?? parked ?? waits ?? nobody ?? stopped ?? progressText ?? ask ?? task?.lead?.plan?.current ?? progressOf(task?.lead)?.text ?? (report && field(report, "text"));
   const sourceTodo = todo && taskSourceId(todo, conversation) ? todo : undefined;

@@ -1,4 +1,5 @@
 {
+  "summary_unavailable": "执行结果已就绪，总结暂时不可用。你可以打开待办查看结果并决定下一步，也可以等待自动重试。",
   "close_active_refused": "不能关闭待办 {id}。用户在 Agent「{agent}」里有未完成的要求（{activity}）。",
   "latest_owner_message": "用户在该会话最近的原话：「{message}」",
   "close_active_choices": "可以让 Agent 收尾或停掉监听、后台工作，或用 task_scope 调整完成标准；也可以由用户在 App 直接完成，并显式确认仍要关闭。needs_user 的回答不会解除此守卫。",

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nwverse/persona/server/internal/ai"
 	"github.com/nwverse/persona/server/internal/assistant/todo/projection"
 	"github.com/nwverse/persona/server/internal/assistantwire"
 	"github.com/nwverse/persona/server/internal/db"
@@ -127,8 +128,50 @@ func checkProjectWorkflow(t *testing.T, database *db.DB, assigned bool) {
 		t.Fatal(err)
 	}
 	reported := todoNow(s, card.ID).Recorders[0]
-	if reported.State != "delivered" || reported.ReplySeq != 1 || reported.Cursor != 0 || !reported.WaitingForModel {
+	if reported.State != "summarizing" || reported.ReplySeq != 1 || reported.Cursor != 0 || reported.ReplyText == "" || reported.Notice != "" {
 		t.Fatalf("delivery lost or timeline skipped: %+v", reported)
+	}
+	f.mu.Lock()
+	for _, push := range f.pushes {
+		if strings.HasPrefix(push.RelatedKey, "project-delivery:"+card.ID+":") {
+			t.Fatalf("notified before summary: %s", push.RelatedKey)
+		}
+	}
+	f.mu.Unlock()
+	// Cover repeated model outages on the unassigned path. Advance the stored retry
+	// deadline between calls to simulate scheduler ticks without sleeping.
+	expectedNotices := 1
+	if !assigned {
+		expectedNotices++
+		clearBackoff := func() {
+			_, err := s.updateTaskRuntime(ctx, card.ID, func(_ Todo, st *todoStage) (bool, error) {
+				st.Recorders = append([]projectRecorder(nil), st.Recorders...)
+				st.Recorders[0].RetryAt = nil
+				return true, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		for attempt := 1; attempt <= 4; attempt++ {
+			var failure error = context.DeadlineExceeded
+			expectKind := "timeout"
+			if attempt%2 == 0 {
+				failure = &ai.PausedError{Pause: ai.Pause{Reason: ai.ReasonBusy, Until: time.Now().Add(5 * time.Minute)}}
+				expectKind = "cooldown"
+			}
+			if err := s.observeProjectWorker(ctx, todoNow(s, card.ID), worker, projectModelFailure{failure}); err == nil {
+				t.Fatal("model outage was lost")
+			}
+			rec := todoNow(s, card.ID).Recorders[0]
+			if rec.Failures != attempt || rec.FailureKind != expectKind || rec.LastAttemptAt == nil || rec.RetryAt == nil || rec.State != "summarizing" || rec.Cursor != 0 || (rec.WarnedSeq != 0) != (attempt >= 3) {
+				t.Fatalf("attempt %d: %+v", attempt, rec)
+			}
+			if err := s.observeProjectWorker(ctx, todoNow(s, card.ID), worker, model); err != nil || todoNow(s, card.ID).Recorders[0].Failures != attempt {
+				t.Fatal("did not respect retry deadline")
+			}
+			clearBackoff()
+		}
 	}
 	for range 2 {
 		if err := s.observeProjectWorker(ctx, todoNow(s, card.ID), worker, model); err != nil {
@@ -143,11 +186,11 @@ func checkProjectWorkflow(t *testing.T, database *db.DB, assigned bool) {
 		}
 	}
 	f.mu.Unlock()
-	if notices != 1 {
-		t.Fatalf("want one delivery notice after polling twice, got %d", notices)
+	if notices != expectedNotices {
+		t.Fatalf("want %d notifications including outage warnings, got %d", expectedNotices, notices)
 	}
 	saved := todoNow(s, card.ID)
-	if len(saved.Recorders) != 1 || len(saved.Recorders[0].Notes) != 1 || saved.Recorders[0].Notice != "" || projectStatus(saved) != "working" {
+	if len(saved.Recorders) != 1 || saved.Recorders[0].State != "delivered" || saved.Recorders[0].WaitingForModel || saved.Recorders[0].RetryAt != nil || len(saved.Recorders[0].Notes) != 1 || saved.Recorders[0].Notice != "" || projectStatus(saved) != "working" {
 		t.Fatalf("stored record: %+v", saved.Recorders)
 	}
 	response, err := s.toolTodoGet(ctx, "server", "conv1", json.RawMessage(`{"id":"`+card.ID+`"}`))
@@ -208,6 +251,10 @@ func checkProjectWorkflow(t *testing.T, database *db.DB, assigned bool) {
 	}
 
 }
+
+type projectModelFailure struct{ err error }
+
+func (m projectModelFailure) JSON(context.Context, string, string, any) error { return m.err }
 
 type projectTestModel string
 

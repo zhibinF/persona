@@ -11,7 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nwverse/persona/server/internal/ai"
 	"github.com/nwverse/persona/server/internal/assistantwire"
+	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/prompts"
 	"github.com/nwverse/persona/server/internal/proto"
 )
@@ -49,6 +51,12 @@ type projectNote struct {
 }
 
 type projectRecorder struct {
+	ReplyText       string        `json:"reply_text,omitempty"`
+	LastAttemptAt   *time.Time    `json:"last_attempt_at,omitempty"`
+	RetryAt         *time.Time    `json:"retry_at,omitempty"`
+	FailureKind     string        `json:"failure_kind,omitempty"`
+	Failures        int           `json:"failures,omitempty"`
+	WarnedSeq       int           `json:"warned_seq,omitempty"`
 	WaitingForModel bool          `json:"waiting_for_model,omitempty"`
 	Machine         string        `json:"machine"`
 	Session         string        `json:"session"`
@@ -102,7 +110,7 @@ func (s *Service) observeProjects(ctx context.Context) {
 			if !a.active() {
 				continue
 			}
-			call, cancel := context.WithTimeout(ctx, 90*time.Second)
+			call, cancel := context.WithTimeout(ctx, 2*time.Minute)
 			err := s.observeProjectWorker(call, t, a, s.purposeModel("inbox.judge"))
 			cancel()
 			if err != nil && ctx.Err() == nil {
@@ -167,25 +175,26 @@ func (s *Service) observeProjectWorker(ctx context.Context, t Todo, a TodoAgent,
 		}
 		reply = projectFinalReply(tail.Items, a.LinkedAt)
 	}
-	if reply != nil && reply.Seq > prior.ReplySeq {
+	if reply != nil && (reply.Seq > prior.ReplySeq || (reply.Seq == prior.ReplySeq && prior.ReplyText == "" && prior.State != "working")) {
 		next := prior
-		next.ReplySeq = reply.Seq
+		next.ReplySeq, next.ReplyText = reply.Seq, clip(reply.Text, 16000)
+		if prior.Cursor < reply.Seq {
+			next.State, next.Next, next.NextAt = "summarizing", "", nil
+			next.Failures, next.RetryAt, next.FailureKind, next.WaitingForModel = 0, nil, "", false
+		}
 		if session.AwaitsReply {
 			next.State = "blocked"
-		} else {
-			next.State = "delivered"
 		}
-		if prior.Cursor < reply.Seq || prior.State == "working" {
-			next.Next, next.NextAt = "", nil
-			next.Notice = fmt.Sprintf("%s/%s/%d", a.MachineID, a.SessionID, reply.Seq)
-		}
-		// The summary cursor stays where it was, so history can still catch up.
 		return s.saveProjectRecorder(ctx, t, a, prior, next)
 	}
 	if runtime == proto.StateWorking && prior.ReplySeq != 0 && prior.State != "working" {
 		next := prior
 		next.State, next.Next, next.NextAt = "working", "", nil
+		next.ReplyText, next.Failures, next.RetryAt, next.FailureKind, next.WaitingForModel = "", 0, nil, "", false
 		return s.saveProjectRecorder(ctx, t, a, prior, next)
+	}
+	if prior.RetryAt != nil && time.Now().Before(*prior.RetryAt) {
+		return nil
 	}
 	if err := s.call(ctx, a.MachineID, DeviceSessionItems, map[string]any{"session_id": a.SessionID, "after_seq": prior.Cursor, "limit": 49, "lazy_images": true}, &page); err != nil {
 		return err
@@ -222,22 +231,57 @@ func (s *Service) observeProjectWorker(ctx context.Context, t Todo, a TodoAgent,
 		evidence = evidence[:48]
 		runtime = proto.StateWorking
 	}
-	next, modelErr := summarizeProjectWorker(ctx, model, t, prior, runtime, evidence, string(s.lang(ctx)))
+	attempt := time.Now().UTC()
+	started := prior
+	started.LastAttemptAt, started.RetryAt = &attempt, nil
+	if err := s.saveProjectRecorder(ctx, t, a, prior, started); err != nil {
+		return err
+	}
+	prior = started
+	modelCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	next, modelErr := summarizeProjectWorker(modelCtx, model, t, prior, runtime, evidence, string(s.lang(ctx)))
+	cancel()
+	finalPage := reply != nil && reply.Seq == prior.ReplySeq && evidence[len(evidence)-1].Seq >= reply.Seq
+	if finalPage && modelErr == nil && (next.Next == "" || len(next.Notes) == 0) {
+		modelErr = errors.New("final summary omitted the timeline or next step")
+	}
 	if modelErr != nil {
-		if prior.WaitingForModel {
-			return modelErr
-		}
-		// Leave the cursor untouched so the same evidence is retried.
+		// Keep the cursor and the worker's reply. The model can retry this same page.
 		next = prior
 		next.WaitingForModel = true
-	}
-	if reply != nil && reply.Seq == prior.ReplySeq {
-		// Older summary pages cannot put a reported turn back in progress or notify twice.
-		next.Notice = ""
-		if modelErr == nil && (next.Cursor < reply.Seq || next.State == "working") {
-			next.State = prior.State
-			if next.Cursor < reply.Seq {
-				next.Next, next.NextAt = prior.Next, prior.NextAt
+		next.Failures++
+		retry := time.Now().UTC().Add(30 * time.Second)
+		var pause *ai.PausedError
+		switch {
+		case errors.As(modelErr, &pause):
+			next.FailureKind = "cooldown"
+			if pause.Until.After(retry) {
+				retry = pause.Until.UTC()
+			}
+		case errors.Is(modelErr, context.DeadlineExceeded):
+			next.FailureKind = "timeout"
+		default:
+			next.FailureKind = "failed"
+		}
+		next.RetryAt = &retry
+		if next.State == "summarizing" && next.Failures >= 3 && next.WarnedSeq != next.ReplySeq {
+			next.WarnedSeq = next.ReplySeq
+			next.Notice = fmt.Sprintf("%s/%s/%d/unavailable", a.MachineID, a.SessionID, next.ReplySeq)
+		}
+	} else {
+		next.Failures, next.FailureKind, next.RetryAt = 0, "", nil
+		if reply != nil && reply.Seq == prior.ReplySeq {
+			next.Notice = ""
+			switch {
+			case !finalPage:
+				next.State, next.Next, next.NextAt = prior.State, prior.Next, prior.NextAt
+			case prior.State == "summarizing" || prior.Cursor < reply.Seq:
+				if next.State != "blocked" {
+					next.State = "delivered"
+				}
+				next.Notice = fmt.Sprintf("%s/%s/%d/summary", a.MachineID, a.SessionID, reply.Seq)
+			case prior.State == "delivered" && next.State == "working":
+				next.State = prior.State
 			}
 		}
 	}
@@ -256,7 +300,7 @@ func (s *Service) saveProjectRecorder(ctx context.Context, t Todo, a TodoAgent, 
 		if i < 0 {
 			rs = append(rs, next)
 		} else {
-			if rs[i].Cursor != prior.Cursor || rs[i].Runtime != prior.Runtime || rs[i].Notice != prior.Notice || rs[i].ReplySeq != prior.ReplySeq || rs[i].State != prior.State {
+			if rs[i].Cursor != prior.Cursor || rs[i].Runtime != prior.Runtime || rs[i].Notice != prior.Notice || rs[i].ReplySeq != prior.ReplySeq || rs[i].State != prior.State || rs[i].Failures != prior.Failures {
 				return false, nil
 			}
 			rs[i] = next
@@ -324,13 +368,17 @@ func summarizeProjectWorker(ctx context.Context, model jsonModel, t Todo, prior 
 }
 
 func (s *Service) notifyProjectDelivery(ctx context.Context, t Todo, r projectRecorder) error {
-	text := strings.TrimSpace(t.Title + "\n" + r.Next)
+	message := r.Next
+	if strings.HasSuffix(r.Notice, "/unavailable") {
+		message = i18n.T(s.lang(ctx), "assistant-todos.summary_unavailable")
+	}
+	text := strings.TrimSpace(t.Title + "\n" + message)
 	key := "project-delivery:" + t.ID + ":" + r.Notice
 	if _, err := s.appendFeedOnce(ctx, key, t.Origin, feedNotice, t.ID, noticeBody{Text: text}); err != nil {
 		return err
 	}
 	private, _, space := s.todoReminderPrivate(ctx, t, text)
-	title, body := s.reminderCopyText(ctx, private, space, t.Title, r.Next)
+	title, body := s.reminderCopyText(ctx, private, space, t.Title, message)
 	if _, err := s.pushResult(withCard(ctx, cardTodoRemind), Notification{CardID: key, RelatedKey: key, Title: title, Body: body, DeviceID: s.settings(ctx).MachineID, SessionID: t.Origin, Level: assistantwire.LevelP1}); err != nil {
 		return err
 	}
@@ -418,6 +466,8 @@ func projectStatus(t Todo) string {
 		}
 		if t.Recorders[i].State == "blocked" {
 			status = "blocked"
+		} else if t.Recorders[i].State == "summarizing" && status != "blocked" {
+			status = "summarizing"
 		} else if status == "ready" {
 			status = "delivered"
 		}

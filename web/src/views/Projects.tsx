@@ -197,7 +197,7 @@ export function Projects({ id, onToggleSidebar }: { id?: string; onToggleSidebar
                       c.view?.section === "needs_you",
                   ).length;
                   const working = open.filter((c) =>
-                    c.project_status ? c.project_status === "working" : c.view?.section === "working",
+                    c.project_status ? (c.project_status === "working" || c.project_status === "summarizing") : c.view?.section === "working",
                   ).length;
                   return (
                     <div

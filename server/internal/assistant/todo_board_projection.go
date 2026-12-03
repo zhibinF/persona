@@ -320,7 +320,7 @@ func classifyBoardSection(t listedTodo) (section assistantwire.TodoBoardSectionK
 		switch status {
 		case "start_failed", "delivered", "blocked":
 			return boardSectionNeedsYou, 0
-		case "working":
+		case "working", "summarizing":
 			return boardSectionInProgress, 0
 		default:
 			return boardSectionTodo, 0

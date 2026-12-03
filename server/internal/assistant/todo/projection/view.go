@@ -79,6 +79,11 @@ func (r *reading) projectNeedsOwner() bool {
 
 // place is used when rendering a related row without its next change.
 func (r *reading) place() placement {
+	if r.openProjectStatus() == "summarizing" {
+		p := r.at(assistantwire.TodoPhaseWorking, assistantwire.TodoListSectionWorking, assistantwire.TodoReasonPersonaWorking)
+		p.boardSection = string(p.Section)
+		return p
+	}
 	if r.openProjectStatus() == "start_failed" {
 		p := r.at(assistantwire.TodoPhaseNeedsYou, assistantwire.TodoListSectionNeedsYou, assistantwire.TodoReasonFailedStart)
 		p.Line, p.Since = line(assistantwire.TodoLineKeyFailedStart, "error", r.f.ProjectStartError), utc(r.last)

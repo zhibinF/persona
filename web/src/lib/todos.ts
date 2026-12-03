@@ -126,9 +126,16 @@ export interface TaskResultReport {
   reason?: string;
 }
 
-export type ProjectTaskState = "ready" | "working" | "blocked" | "delivered" | "done";
+export type ProjectTaskState = "summarizing" | "ready" | "working" | "blocked" | "delivered" | "done";
 
 export interface ProjectRecorder {
+  cursor?: number;
+  reply_seq?: number;
+  reply_text?: string;
+  last_attempt_at?: string;
+  retry_at?: string;
+  failure_kind?: "timeout" | "cooldown" | "failed";
+  failures?: number;
   waiting_for_model?: boolean;
   machine: string;
   session: string;

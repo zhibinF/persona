@@ -273,6 +273,7 @@ export const TodoListItem = memo(function TodoListItem({
             >
               {todo.title}
             </span>
+            {todo.project_status === "summarizing" && <span className="shrink-0 text-submeta text-ink-2">{t("todos.project_state_summarizing")}</span>}
             {showDirectionBadge && view.directionLabel && (
               <span
                 data-testid="todo-direction-tag"
@@ -545,6 +546,7 @@ export const TodoListItem = memo(function TodoListItem({
             >
               {todo.title}
             </span>
+            {todo.project_status === "summarizing" && <span className="shrink-0 text-submeta text-ink-2">{t("todos.project_state_summarizing")}</span>}
             {view.ultracode && <UltraMark size={11} />}
             <span className="flex shrink-0 items-center gap-1.5 text-submeta text-ink-3 tabular-nums">
               {highPriority && (
@@ -803,6 +805,7 @@ export const TodoListItem = memo(function TodoListItem({
           >
             {todo.title}
           </span>
+          {todo.project_status === "summarizing" && <span className="shrink-0 text-submeta text-ink-2">{t("todos.project_state_summarizing")}</span>}
           {view.ultracode && <UltraMark size={11} />}
           {todo.kind === "concern" && <Tag><span data-testid="todo-concern">{t("todos.concern")}</span></Tag>}
           {view.projectLabel && <Tag><span data-testid="todo-project-tag">{view.projectLabel}</span></Tag>}

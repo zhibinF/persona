@@ -682,7 +682,7 @@ export function buildRunningOverview({ running, shelved, todos, sessions, plans,
     }
 
     if (!summary) {
-      summary = sanitizeOneLine(rootTodo.notes);
+      summary = rootTodo.project_status === "summarizing" ? t("todos.project_state_summarizing") : sanitizeOneLine(rootTodo.notes);
       if (!summary) {
         for (const td of openChildren) {
           summary = sanitizeOneLine(td.notes);
