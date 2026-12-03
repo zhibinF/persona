@@ -156,6 +156,7 @@ export function useNavPages() {
     messages: messagesHome && { k: "messages", to: { name: "messages", path: [] }, icon: "chat", label: t("sidebar.nav_messages"), short: t("sidebar.nav_messages_short") },
     starred: stars != null && { k: "starred", to: { name: "starred" }, icon: "star", label: t("starred.title"), badge: stars || undefined, badgeLabel: t("starred.count", { count: stars }), title: stars ? t("starred.count", { count: stars }) : undefined },
     "workspace-board": boardOn && { k: "workspace-board", to: { name: "workspace-board" }, icon: "layers", label: t("sidebar.nav_board"), short: t("sidebar.nav_board_short") },
+    projects: { k: "projects", to: { name: "projects" }, icon: "folder", label: t("lib-kb.kind_projects") },
     todos: todosSupported !== false && { k: "todos", to: { name: "todos" }, icon: "todo", label: t("sidebar.nav_todos"), badge: todosBadge || undefined, badgeTone: "attention", badgeLabel: todosBadgeLabel, title: todosBadgeLabel },
     tasks: tasksKernelOn && { k: "tasks", to: { name: "tasks" }, icon: "target", label: t("sidebar.nav_tasks") },
     routines: { k: "routines", to: { name: "routines" }, icon: "clock", label: t("sidebar.nav_routines"), short: t("sidebar.nav_routines_short") },

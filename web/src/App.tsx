@@ -112,6 +112,7 @@ const Home = lazyPage(() => import("./views/Home").then((m) => m.Home), { routes
 const Inbox = lazyPage(() => import("./views/inbox/Inbox").then((m) => m.Inbox), { routes: ["inbox"] });
 const MessagesPage = lazyPage(() => import("./views/messages/Messages").then((m) => m.MessagesPage), { routes: ["messages"] });
 const StarredMessages = lazyPage(() => import("./views/StarredMessages").then((m) => m.StarredMessages), { routes: ["starred"] });
+const Projects = lazyPage(() => import("./views/Projects").then((m) => m.Projects), { routes: ["projects"] });
 const Knowledge = lazyPage(() => import("./views/knowledge/Knowledge").then((m) => m.Knowledge), { routes: ["kb"] });
 const TodosView = lazyPage(() => import("./views/Todos").then((m) => m.TodosView), { routes: ["todos"] });
 const TasksBasicPage = lazyPage(() => import("./views/tasks/TasksBasicPage").then((m) => m.TasksBasicPage), { routes: ["tasks"] });
@@ -673,6 +674,9 @@ function Shell({ onSignIn }: { onSignIn: () => void }) {
       break;
     case "notifications":
       main = <Notifications onToggleSidebar={toggle} />;
+      break;
+    case "projects":
+      main = <Projects key={route.id ?? ""} id={route.id} onToggleSidebar={toggle} />;
       break;
     case "kb":
       main = <Knowledge kind={route.kind} id={route.id} onToggleSidebar={toggle} />;

@@ -223,7 +223,7 @@ export function ListPane({
                     re-wrapped the row and moved every chip after it; each section under them says how many it holds. With
                     nothing that changes their width they stay put, while a kind loads too. */}
                 <div role="tablist" aria-label={t("knowledge-kblist.kinds")} className="flex min-w-0 flex-1 flex-wrap gap-1">
-                  {LIST_KINDS.map((k) => {
+                  {LIST_KINDS.filter(k => k !== "projects").map((k) => {
                     const on = k === kind;
                     return (
                       <a

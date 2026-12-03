@@ -53,7 +53,7 @@ describe("inList", () => {
     expect(keys(arrangePages(all.filter((p) => !p.k.includes("pg_")), { ...NONE, shown: ["p:-pages/index"] }).shown)).toEqual(["home", "inbox", ext[0], ext[1], "p:-pages/index"]);
   });
   it("lists TOP_PAGES and grouped extension pages up to EXTENSION_CAP; secondary built-ins, Settings, and ungrouped extensions wait under 更多", () => {
-    expect([...TOP_PAGES]).toEqual(["home", "inbox", "todos"]);
+    expect([...TOP_PAGES]).toEqual(["home", "inbox", "projects", "todos"]);
     const grouped = Array.from({ length: EXTENSION_CAP + 2 }, (_, i) => ({ k: `p:e${i}/page`, group: WORK }));
     const listed = inList([{ k: "home" }, { k: "inbox" }, { k: "todos" }, { k: "routines" }, { k: "kb" }, { k: "machines" }, { k: "p:plain/page" }, ...grouped, { k: "settings" }], NONE);
     expect(listed.has("home") && listed.has("inbox") && listed.has("todos")).toBe(true);

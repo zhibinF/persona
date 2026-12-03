@@ -21,6 +21,7 @@ import (
 	"github.com/nwverse/persona/server/internal/db"
 	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/identity"
+	"github.com/nwverse/persona/server/internal/kb"
 	"github.com/nwverse/persona/server/internal/larkhost"
 	"github.com/nwverse/persona/server/internal/lazyre"
 	"github.com/nwverse/persona/server/internal/proto"
@@ -1286,6 +1287,7 @@ func (s *Service) todoRoutes() {
 			return
 		}
 		var in struct {
+			ProjectWorkflow      bool                    `json:"project_workflow"`
 			Title                assistantwire.TaskTitle `json:"title"`
 			Notes                string                  `json:"notes"`
 			Images               []todoImageInputJSON    `json:"images"`
@@ -1362,7 +1364,30 @@ func (s *Service) todoRoutes() {
 			return
 		}
 		var resTodo Todo
-		if kind == db.KindConcern {
+		if in.ProjectWorkflow && (!fullRole(r) || plan.Project == nil || *plan.Project == "" || kind != "" || core) {
+			apierr.Write(w, http.StatusBadRequest, errors.New("a project card requires an owner and a project"))
+			return
+		}
+		if plan.Project != nil && *plan.Project != "" && fullRole(r) {
+			e, err := s.kbGet(r.Context())
+			if err == nil {
+				p, ok := e.Store.Project(*plan.Project)
+				if !ok {
+					err = kb.ErrNotFound
+				} else if !p.OwnerManaged {
+					_, err = e.ApplyUser(kb.KindProject, p.Slug, kb.UserUpdate{ManageProject: true})
+				}
+			}
+			if err != nil {
+				apierr.Write(w, http.StatusBadRequest, err)
+				return
+			}
+		}
+		if in.ProjectWorkflow {
+			row := newPlannedTodo(title, strings.TrimSpace(in.Notes), plan)
+			row.ID, row.Origin, row.Images = "todo_sp_"+randomHex(8), s.settings(r.Context()).Main, images
+			resTodo, err = s.insertTodo(r.Context(), row, bindings)
+		} else if kind == db.KindConcern {
 			resTodo, err = s.createConcernWithImages(r.Context(), title, strings.TrimSpace(in.Notes), plan, images, bindings)
 		} else {
 			resTodo, err = s.createPlainTodoWithImages(r.Context(), title, in.Notes, plan, images, bindings)

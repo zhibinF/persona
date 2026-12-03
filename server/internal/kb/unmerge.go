@@ -11,6 +11,8 @@ import (
 // UserUpdate is an Update from the user's own paths (the assistant's kb_update, HTTP PUT). Unmerge is not part of
 // kbwire.Update, so the extension protocol (kb.update) has no way to send it.
 type UserUpdate struct {
+	ManageProject    bool `json:"manage_project,omitempty"`
+	ManageNewProject bool `json:"-"` // direct owner creation through the Web
 	Update
 	// ExpectedPinned guards a recording correction; omission keeps the original unconditional update.
 	ExpectedPinned *string `json:"expected_pinned,omitempty"`
@@ -36,6 +38,9 @@ type UserUpdate struct {
 
 // ApplyUser is Apply, or Unmerge when u asks for it.
 func (e *Engine) ApplyUser(kind, id string, u UserUpdate) (string, error) {
+	if u.ManageProject && (kind != KindProject || u.Unmerge || u.MergeInto != "") {
+		return "", errors.New("confirm an individual project separately from merging")
+	}
 	if u.ExpectedPinned != nil && (kind != KindRecording || u.Pinned == nil) {
 		return "", fmt.Errorf("expected_pinned requires a recording pinned update")
 	}

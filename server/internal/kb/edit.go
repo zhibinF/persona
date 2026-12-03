@@ -110,6 +110,10 @@ func (s *Store) putEntity(kind, id string, v any, t *Tagging, manual bool) (err 
 	} // forgotten during an external call
 	incoming := protectedEntity(v, t, current, manual)
 	if kind == KindProject && exists {
+		// A confirmation survives a background writer that read this project earlier.
+		if string(current["owner_managed"]) == "true" {
+			incoming["owner_managed"] = current["owner_managed"]
+		}
 		// Only a digest commit or a summary write can change the field records.
 		// Other project writers may have read their copy while a digest was running.
 		keys := []string{"field_coverage", "one_line_needs_summary_review", "one_line"}

@@ -586,9 +586,28 @@ func (e *Engine) List(kind, tag string) []Entry {
 	switch kind {
 	case KindProject:
 		catalog := e.projectSourceLookup()
-		for _, p := range e.Store.Projects() {
+		projects := e.Store.Projects()
+		redirect := make(map[string]string)
+		for _, p := range projects {
+			if p.MergedInto != "" {
+				redirect[p.Slug] = p.MergedInto
+			}
+		}
+		merged := make(map[string][]string)
+		for _, p := range projects {
+			id := p.MergedInto
+			for hops := 0; redirect[id] != "" && hops < len(redirect); hops++ {
+				id = redirect[id]
+			}
+			if id != "" {
+				merged[id] = append(merged[id], p.Slug)
+			}
+		}
+		for _, p := range projects {
 			if has(p.Tags) && p.Live() {
-				out = append(out, e.projectEntry(p, catalog))
+				entry := e.projectEntry(p, catalog)
+				entry.MergedProjectIDs = merged[p.Slug]
+				out = append(out, entry)
 			}
 		}
 	case KindChat:

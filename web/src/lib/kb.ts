@@ -34,6 +34,8 @@ export function kindTitle(k: string): string {
 // ── wire types ──────────────────────────────────────────
 
 export interface KBEntry {
+  owner_managed?: boolean;
+  merged_project_ids?: string[];
   kind: string;
   id: string;
   name: string;

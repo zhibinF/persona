@@ -17,9 +17,9 @@ import { KnowledgeMap } from "./KnowledgeMap";
 export function Knowledge({ kind, id, onToggleSidebar }: { kind?: string; id?: string; onToggleSidebar: () => void }) {
   const detailOpen = Boolean(kind && id);
   // The list keeps its kind while an entry of another kind is open (a related person from a project).
-  const [listKind, setListKind] = useState(() => kindOf(kind));
+  const [listKind, setListKind] = useState(() => kindOf(kind ?? "topics"));
   useEffect(() => {
-    if (!id) setListKind(kindOf(kind));
+    if (!id) setListKind(kindOf(kind ?? "topics"));
   }, [kind, id]);
   const [reloadKey, setReloadKey] = useState(0);
   // The first entry of the list, drawn beside it while the address names none. Not a selection: the address stays put

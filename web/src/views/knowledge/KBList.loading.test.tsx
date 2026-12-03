@@ -145,7 +145,7 @@ describe("the kind chips", () => {
   it("read only their kind, whichever is selected, and stay while the next kind loads", async () => {
     render("docs");
     const names = chips();
-    expect(names).toEqual(["项目", "主题", "会话", "人", "文档", "会议", "日程"]); // recordings are under 会议 (#8871)
+    expect(names).toEqual(["主题", "会话", "人", "文档", "会议", "日程"]); // recordings are under 会议 (#8871)
     await answer(requests[0], { items: [entry, { ...entry, id: "two" }, { ...entry, id: "three" }], tags: [] });
     expect(chips()).toEqual(names);
 

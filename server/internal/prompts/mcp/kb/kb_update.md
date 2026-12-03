@@ -13,6 +13,10 @@ Write settled facts to the KB. Projects: the fields below (dirs: `<machine>:<pat
       "type": "string",
       "description": "id, or a project's name (created when new)"
     },
+    "manage_project": {
+      "type": "boolean",
+      "description": "Only when the owner explicitly creates, chooses or confirms this project: include it in their Projects list."
+    },
     "merge_into": {
       "type": "string",
       "description": "projects: fold into this target (slug or name)"

@@ -160,11 +160,11 @@ describe("设置 › 通用 › 侧栏", () => {
     act(() => root.render(<><Sidebar route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} /><SidebarPagesGroup /></>));
     await flush();
     // default top pages are on in Settings and drawn at the top of the sidebar
-    for (const [label, key] of [["总览", "home"], ["收件箱", "inbox"], ["待办", "todos"]] as const) {
+    for (const [label, key] of [["总览", "home"], ["收件箱", "inbox"], ["项目", "projects"], ["待办", "todos"]] as const) {
       expect(sw(label).getAttribute("aria-checked"), label).toBe("true");
       expect(rowText(key), label).toContain("显示在侧边栏");
     }
-    expect(topPageLinks()).toEqual(["总览", "收件箱", "待办"]);
+    expect(topPageLinks()).toEqual(["总览", "收件箱", "项目", "待办"]);
 
     // pages tucked under More by default appear switched off in Settings, including Settings itself (never locked)
     for (const [label, key] of [["定时任务", "routines"], ["知识库", "kb"], ["机器", "machines"], ["设置", "settings"]] as const) {
@@ -184,14 +184,14 @@ describe("设置 › 通用 › 侧栏", () => {
     expect(rowText("kb")).toContain("显示在侧边栏");
     expect(sw("设置").getAttribute("aria-checked")).toBe("true");
     expect(rowText("settings")).toContain("显示在侧边栏");
-    expect(topPageLinks()).toEqual(["总览", "收件箱", "待办", "知识库", "设置"]);
+    expect(topPageLinks()).toEqual(["总览", "收件箱", "项目", "待办", "知识库", "设置"]);
 
     // turning Settings back off returns it to More, while Settings stays reachable in More and in the head assistant menu
     act(() => sw("设置").click());
     await flush();
     expect(sw("设置").getAttribute("aria-checked")).toBe("false");
     expect(rowText("settings")).toContain("位于「更多」中");
-    expect(topPageLinks()).toEqual(["总览", "收件箱", "待办", "知识库"]);
+    expect(topPageLinks()).toEqual(["总览", "收件箱", "项目", "待办", "知识库"]);
     act(() => moreButton()!.click());
     await flush();
     expect(moreRows()).toContain("设置");
@@ -199,7 +199,7 @@ describe("设置 › 通用 › 侧栏", () => {
   });
 
   it("keeps 设置 reachable via More, the rail's More menu, and the assistant menu even when every page is switched off", async () => {
-    for (const k of ["home", "inbox", "todos", "routines", "kb", "machines", "settings"]) setPageShown(k, false);
+    for (const k of ["home", "inbox", "projects", "todos", "routines", "kb", "machines", "settings"]) setPageShown(k, false);
     act(() => root.render(<Sidebar route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} />));
     await flush();
     expect(topPageLinks()).toEqual([]);

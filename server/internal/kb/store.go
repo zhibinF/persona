@@ -113,10 +113,11 @@ type Person struct {
 
 // Project is what a set of people and chats work towards: a short one (a feature, a launch) or a long one (a team's mission).
 type Project struct {
-	Slug   string `json:"slug"`
-	Name   string `json:"name"`
-	Kind   string `json:"kind"`   // short | long
-	Status string `json:"status"` // active | paused | done | ignored (not a project: never revived, hidden) | merged
+	OwnerManaged bool   `json:"owner_managed,omitempty"`
+	Slug         string `json:"slug"`
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`   // short | long
+	Status       string `json:"status"` // active | paused | done | ignored (not a project: never revived, hidden) | merged
 	// MergedInto: merged (DedupeProjects, or by hand) into this project; kept for its history, hidden from lists.
 	MergedInto string   `json:"merged_into,omitempty"`
 	Aliases    []string `json:"aliases,omitempty"`

@@ -217,7 +217,7 @@ func (s *Service) kbRoutes() {
 			apierr.Write(w, http.StatusBadRequest, err)
 			return
 		}
-		if (u.ProjectMode != nil || u.SourceURLs != nil) && !fullRole(r) {
+		if (u.ManageProject || u.ProjectMode != nil || u.SourceURLs != nil) && !fullRole(r) {
 			apierr.Write(w, http.StatusForbidden, i18n.Err("assistant-kb_routes.source_settings_forbidden"))
 			return
 		}
@@ -226,6 +226,7 @@ func (s *Service) kbRoutes() {
 		if r.PathValue("kind") == kb.KindProject {
 			undo = e.TreeUndo(r.PathValue("id"), u)
 		}
+		u.ManageNewProject = fullRole(r) && r.PathValue("kind") == kb.KindProject && u.Name != ""
 		id, err := e.ApplyUser(r.PathValue("kind"), r.PathValue("id"), u)
 		var treeErr *kb.TreeError
 		if errors.As(err, &treeErr) {

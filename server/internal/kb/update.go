@@ -584,6 +584,9 @@ func (e *Engine) apply(kind, id string, uu UserUpdate, le linkEdit, writer strin
 			p = e.FindProject(id)
 		}
 		if p == nil {
+			if uu.ManageProject && u.Name == "" {
+				return "", ErrNotFound
+			}
 			name := u.Name
 			if name == "" {
 				name = id
@@ -591,7 +594,10 @@ func (e *Engine) apply(kind, id string, uu UserUpdate, le linkEdit, writer strin
 			if Slug(name) == "" {
 				return "", errors.New("a project needs a name")
 			}
-			p = &Project{Slug: Slug(name), Name: name, Kind: "short", Status: "active", Created: now}
+			p = &Project{Slug: Slug(name), Name: name, Kind: "short", Status: "active", Created: now, OwnerManaged: uu.ManageNewProject}
+		}
+		if uu.ManageProject {
+			p.OwnerManaged = true
 		}
 		if uu.ProjectMode != nil {
 			p.Mode = *uu.ProjectMode

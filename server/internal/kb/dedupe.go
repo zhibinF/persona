@@ -275,7 +275,7 @@ func (e *Engine) MergeProjects(keepSlug, dropSlug, why string) error {
 }
 
 func protectedProject(p *Project) bool {
-	return p.referenceOnly() || len(p.SourceURLs) > 0 || p.Pinned != "" || p.Locked || len(p.LockedFields) > 0
+	return p.OwnerManaged || p.referenceOnly() || len(p.SourceURLs) > 0 || p.Pinned != "" || p.Locked || len(p.LockedFields) > 0
 }
 
 func (e *Engine) mergeProjects(keepSlug, dropSlug, why string, manual bool) error {
