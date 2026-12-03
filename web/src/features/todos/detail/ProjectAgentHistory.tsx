@@ -3,18 +3,18 @@ import { currentLanguage, t } from "../../../i18n";
 import type { ProjectRecorder } from "../../../lib/todos";
 import { DetailAuditDisclosure } from "./TodoDetailAudit";
 
-export function ProjectAgentHistory({ record }: { record: ProjectRecorder }) {
+export function ProjectAgentHistory({ record, closed }: { record: ProjectRecorder; closed: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const notes = record.notes ?? [];
   const state = t(`todos.project_state_${record.state}`);
   return (
     <div className="col-span-full mt-2 min-w-0 space-y-1.5 text-label text-ink-2">
-      {notes.length > 0 ? (
+      {notes.length > 0 || closed ? (
         <DetailAuditDisclosure
           testId="project-agent-history"
           toggleTestId="project-agent-history-toggle"
           title={t("todos.project_recorders")}
-          summary={state}
+          summary={closed ? undefined : state}
           expanded={expanded}
           onToggle={() => setExpanded(!expanded)}
         >
@@ -29,10 +29,17 @@ export function ProjectAgentHistory({ record }: { record: ProjectRecorder }) {
               </li>
             ))}
           </ol>
+          {closed && record.next && (
+            <p className="mt-2 break-words">
+              <strong>{t("todos.project_past_next")}</strong>
+              {record.next_at && <> · <time dateTime={record.next_at}>{new Date(record.next_at).toLocaleString(currentLanguage())}</time></>}
+              {" · "}{record.next}
+            </p>
+          )}
         </DetailAuditDisclosure>
       ) : <p>{state}</p>}
-      {record.waiting_for_model && <p>{t("todos.project_model_wait")}</p>}
-      {record.next && <p className="break-words"><strong>{t("todos.project_next")}</strong> · {record.next}</p>}
+      {!closed && record.waiting_for_model && <p>{t("todos.project_model_wait")}</p>}
+      {!closed && record.next && <p className="break-words"><strong>{t("todos.project_next")}</strong> · {record.next}</p>}
     </div>
   );
 }

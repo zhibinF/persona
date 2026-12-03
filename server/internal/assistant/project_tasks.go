@@ -52,6 +52,8 @@ type projectRecorder struct {
 	WaitingForModel bool          `json:"waiting_for_model,omitempty"`
 	Machine         string        `json:"machine"`
 	Session         string        `json:"session"`
+	ReplySeq        int           `json:"reply_seq,omitempty"`
+	NextAt          *time.Time    `json:"next_at,omitempty"`
 	Cursor          int           `json:"cursor"`
 	State           string        `json:"state"`
 	Runtime         string        `json:"runtime"`
@@ -120,6 +122,22 @@ type recorderEvidence struct {
 	Failed bool      `json:"failed,omitempty"`
 }
 
+// A completed turn with a final assistant message is ready for the owner to read.
+// StatusDone alone can also follow an interruption or a tool call.
+func projectFinalReply(items []proto.Item, linked time.Time) *proto.Item {
+	for i := len(items) - 1; i >= 0; i-- {
+		it := &items[i]
+		if it.Kind == "turn_duration" {
+			continue
+		}
+		if it.Role == "assistant" && it.Kind == "text" && !it.IsError && !it.TS.Before(linked) && strings.TrimSpace(it.Text) != "" {
+			return it
+		}
+		return nil
+	}
+	return nil
+}
+
 func (s *Service) observeProjectWorker(ctx context.Context, t Todo, a TodoAgent, model jsonModel) error {
 	prior := projectRecorder{Machine: a.MachineID, Session: a.SessionID, State: "working"}
 	if i := recorderIndex(t.Recorders, a.MachineID, a.SessionID); i >= 0 {
@@ -136,6 +154,39 @@ func (s *Service) observeProjectWorker(ctx context.Context, t Todo, a TodoAgent,
 		Items     []proto.Item `json:"items"`
 		MoreAfter bool         `json:"more_after"`
 	}
+	runtime := session.FoldedState()
+	ended := session.Status == proto.StatusDone && (runtime == proto.StateIdle || runtime == proto.StateUnread) &&
+		!session.BackgroundWorking && len(session.Queued) == 0 && session.TurnError == "" && session.TurnErrorKind == ""
+	var reply *proto.Item
+	if ended {
+		var tail struct {
+			Items []proto.Item `json:"items"`
+		}
+		if err := s.call(ctx, a.MachineID, DeviceSessionItems, map[string]any{"session_id": a.SessionID, "limit": 12, "lazy_images": true}, &tail); err != nil {
+			return err
+		}
+		reply = projectFinalReply(tail.Items, a.LinkedAt)
+	}
+	if reply != nil && reply.Seq > prior.ReplySeq {
+		next := prior
+		next.ReplySeq = reply.Seq
+		if session.AwaitsReply {
+			next.State = "blocked"
+		} else {
+			next.State = "delivered"
+		}
+		if prior.Cursor < reply.Seq || prior.State == "working" {
+			next.Next, next.NextAt = "", nil
+			next.Notice = fmt.Sprintf("%s/%s/%d", a.MachineID, a.SessionID, reply.Seq)
+		}
+		// The summary cursor stays where it was, so history can still catch up.
+		return s.saveProjectRecorder(ctx, t, a, prior, next)
+	}
+	if runtime == proto.StateWorking && prior.ReplySeq != 0 && prior.State != "working" {
+		next := prior
+		next.State, next.Next, next.NextAt = "working", "", nil
+		return s.saveProjectRecorder(ctx, t, a, prior, next)
+	}
 	if err := s.call(ctx, a.MachineID, DeviceSessionItems, map[string]any{"session_id": a.SessionID, "after_seq": prior.Cursor, "limit": 49, "lazy_images": true}, &page); err != nil {
 		return err
 	}
@@ -147,7 +198,6 @@ func (s *Service) observeProjectWorker(ctx context.Context, t Todo, a TodoAgent,
 		evidence = append(evidence, recorderEvidence{it.Seq, it.TS, it.Role, it.Kind, clipMiddle(it.Text, 1600), it.ToolName, it.IsError})
 	}
 	slices.SortFunc(evidence, func(a, b recorderEvidence) int { return a.Seq - b.Seq })
-	runtime := session.FoldedState()
 	if len(evidence) == 0 && (runtime == prior.Runtime || prior.Cursor == 0) {
 		return nil
 	}
@@ -181,6 +231,20 @@ func (s *Service) observeProjectWorker(ctx context.Context, t Todo, a TodoAgent,
 		next = prior
 		next.WaitingForModel = true
 	}
+	if reply != nil && reply.Seq == prior.ReplySeq {
+		// Older summary pages cannot put a reported turn back in progress or notify twice.
+		next.Notice = ""
+		if modelErr == nil && (next.Cursor < reply.Seq || next.State == "working") {
+			next.State = prior.State
+			if next.Cursor < reply.Seq {
+				next.Next, next.NextAt = prior.Next, prior.NextAt
+			}
+		}
+	}
+	return errors.Join(s.saveProjectRecorder(ctx, t, a, prior, next), modelErr)
+}
+
+func (s *Service) saveProjectRecorder(ctx context.Context, t Todo, a TodoAgent, prior, next projectRecorder) error {
 	changed, err := s.updateTaskRuntime(ctx, t.ID, func(cur Todo, st *todoStage) (bool, error) {
 		if !slices.ContainsFunc(cur.Agents, func(link TodoAgent) bool {
 			return link.active() && link.MachineID == a.MachineID && link.SessionID == a.SessionID
@@ -192,7 +256,7 @@ func (s *Service) observeProjectWorker(ctx context.Context, t Todo, a TodoAgent,
 		if i < 0 {
 			rs = append(rs, next)
 		} else {
-			if rs[i].Cursor != prior.Cursor || rs[i].Runtime != prior.Runtime || rs[i].Notice != prior.Notice {
+			if rs[i].Cursor != prior.Cursor || rs[i].Runtime != prior.Runtime || rs[i].Notice != prior.Notice || rs[i].ReplySeq != prior.ReplySeq || rs[i].State != prior.State {
 				return false, nil
 			}
 			rs[i] = next
@@ -203,7 +267,7 @@ func (s *Service) observeProjectWorker(ctx context.Context, t Todo, a TodoAgent,
 	if err == nil && changed && next.Notice != "" {
 		return s.notifyProjectDelivery(ctx, t, next)
 	}
-	return errors.Join(err, modelErr)
+	return err
 }
 
 // Each worker has its own persisted cursor and memory. The model only receives data and has no callable tools.
@@ -245,6 +309,13 @@ func summarizeProjectWorker(ctx context.Context, model jsonModel, t Todo, prior 
 		next.State = "blocked"
 	}
 	next.Next = clip(strings.TrimSpace(result.Next), 800)
+	if next.Next != prior.Next {
+		next.NextAt = nil
+		if next.Next != "" {
+			at := time.Now().UTC()
+			next.NextAt = &at
+		}
+	}
 	newRequest := slices.ContainsFunc(evidence, func(e recorderEvidence) bool { return e.Seq > prior.Cursor && e.Role == "user" })
 	if next.State == "delivered" && (prior.State != "delivered" || newRequest) {
 		next.Notice = fmt.Sprintf("%s/%s/%d", next.Machine, next.Session, next.Cursor)

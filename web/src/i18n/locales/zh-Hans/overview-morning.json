@@ -2,6 +2,7 @@
   "head_done_other": "昨天完成了 {n} 件事",
   "head_meetings_other": "今天有 {n} 个会",
   "head_follow_other": "{n} 件要跟进",
+  "head_running_other": "{n} 项待办进行中",
   "head_quiet": "今天没有安排，可以从容开始",
   "head_separator": "，",
   "failed_other": "{count} 件没跑成",

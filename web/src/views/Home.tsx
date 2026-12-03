@@ -22,7 +22,7 @@ import type { Task } from "../lib/routines";
 import { useScrollMemory } from "../lib/scroll-memory";
 import { useStore, withTaskRows } from "../lib/store";
 import { userCards } from "../lib/supervisor-held";
-import { makeSessionLookup } from "../lib/todos";
+import { makeSessionLookup, type Todo } from "../lib/todos";
 import type { Machine } from "../lib/types";
 import { cx, IconButton, useNow } from "../ui/atoms";
 import { Icon } from "../ui/icons";
@@ -81,6 +81,7 @@ export function Home({ onToggleSidebar }: { onToggleSidebar: () => void }) {
   const today = (main ? feeds[main] : undefined)?.findLast((it) => it.kind === "today" && (it.body as TodayBody | undefined)?.date === todayDate)?.body as TodayBody | undefined;
 
   const tasks = useMemo(() => homeTasks(todos, withTaskRows(makeSessionLookup(agentSessions), taskRows), Number.MAX_SAFE_INTEGER).rows, [todos, agentSessions, taskRows]);
+  const running = tasks.filter(({ todo, status }) => (todo.view?.section ?? status) === "working");
   const recap = useMemo(() => recapRows(brief, today), [brief, today]);
   const follow = useMemo(() => followRows(tasks, now), [tasks, todayDate]); // eslint-disable-line react-hooks/exhaustive-deps -- by the day
   const agenda = agendaRows(today, todos, routines ?? [], now);
@@ -121,7 +122,7 @@ export function Home({ onToggleSidebar }: { onToggleSidebar: () => void }) {
       </header>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-6xl flex-col px-5 pt-2 pb-16 sm:px-10">
-          <Headline greeting={greeting(now)} date={now} done={done} meetings={meetings} follow={follow.rows.length} failed={failed} needs={needs} />
+          <Headline running={running.map(({ todo }) => todo)} greeting={greeting(now)} date={now} done={done} meetings={meetings} follow={follow.rows.length} failed={failed} needs={needs} />
           <div className="grid gap-x-10 gap-y-10 lg:grid-cols-5">
             <div className="flex min-w-0 flex-col gap-10 lg:col-span-3">
               {decisionTodos.length > 0 && (
@@ -150,9 +151,10 @@ export function Home({ onToggleSidebar }: { onToggleSidebar: () => void }) {
 
 /** The page's sentence: what got done since yesterday, today's meetings and what to follow up (the numbers in their
  *  colours), or a calm start; under it, what did not go through and how much waits in the main chat. */
-function Headline({ greeting, date, done, meetings, follow, failed, needs }: { greeting: string; date: Date; done: number; meetings: number; follow: number; failed: number; needs: number }) {
+function Headline({ greeting, date, done, meetings, follow, failed, needs, running }: { running: Todo[]; greeting: string; date: Date; done: number; meetings: number; follow: number; failed: number; needs: number }) {
   const n = (count: number, tone: string) => <span className={tone}>{count}</span>;
   const parts = [
+    running.length > 0 && tRich("overview-morning.head_running", { count: running.length, n: n(running.length, "text-accent") }),
     done > 0 && tRich("overview-morning.head_done", { count: done, n: n(done, "text-green") }),
     meetings > 0 && tRich("overview-morning.head_meetings", { count: meetings, n: n(meetings, "text-accent") }),
     follow > 0 && tRich("overview-morning.head_follow", { count: follow, n: n(follow, "text-attention") }),
@@ -162,12 +164,20 @@ function Headline({ greeting, date, done, meetings, follow, failed, needs }: { g
     <div className="mb-10">
       <p className="text-meta text-ink-3">{greeting} · {formatDate(date, { month: "long", day: "numeric", weekday: "long" })}</p>
       <h1 className="mt-1.5 text-2xl leading-snug font-semibold tracking-tight text-ink">
-        {parts.length ? parts.map((p, i) => <span key={i}>{i > 0 && t("overview-morning.head_separator")}{p}</span>) : t("overview-morning.head_quiet")}
+        {parts.length ? parts.map((p, i) => <span key={i}>{i > 0 && t("overview-morning.head_separator")}{p}</span>) : needs > 0 ? <a href={href(mainChat)} onClick={(e) => onLinkClick(e, mainChat)}>{t("overview-morning.needs", { count: needs })}</a> : t("overview-morning.head_quiet")}
       </h1>
-      {(failed > 0 || needs > 0) && (
+      {running.length > 0 && (
+        <ul className="mt-2 space-y-1 text-card-title">
+          {running.map((todo) => {
+            const to = { name: "todos" as const, id: todo.id };
+            return <li key={todo.id}><a href={href(to)} onClick={(e) => onLinkClick(e, to)} className="text-accent-ink hover:underline">{todo.title}</a></li>;
+          })}
+        </ul>
+      )}
+      {(failed > 0 || (needs > 0 && parts.length > 0)) && (
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-meta text-ink-2">
           {failed > 0 && <span className="inline-flex items-center gap-1.5"><Icon name="x" size={13} stroke={2.6} className="text-red" />{t("overview-morning.failed", { count: failed })}</span>}
-          {needs > 0 && (
+          {needs > 0 && parts.length > 0 && (
             <a href={href(mainChat)} onClick={(e) => onLinkClick(e, mainChat)} className={cx("inline-flex items-center gap-1.5 hover:text-ink")}>
               <span aria-hidden className="size-1.5 rounded-full bg-attention" />
               {t("overview-morning.needs", { count: needs })}

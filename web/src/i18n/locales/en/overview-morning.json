@@ -5,6 +5,8 @@
   "head_meetings_other": "{n} meetings today",
   "head_follow_one": "{n} to follow up",
   "head_follow_other": "{n} to follow up",
+  "head_running_one": "{n} to-do in progress",
+  "head_running_other": "{n} to-dos in progress",
   "head_quiet": "Nothing on today: a calm start",
   "head_separator": ", ",
   "failed_one": "{count} didn't go through",

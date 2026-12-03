@@ -472,7 +472,7 @@ export function TodoDetail({
   const agentHistory = (agent: TodoAgent) => {
     if (!todo.project_workflow || agent.dismissed_at) return null;
     const record = todo.project_recorders?.find((entry) => entry.machine === agent.machine_id && entry.session === agent.session_id);
-    return record ? <ProjectAgentHistory key={JSON.stringify([todo.id, record.machine, record.session])} record={record} /> : null;
+    return record ? <ProjectAgentHistory key={JSON.stringify([todo.id, record.machine, record.session])} record={record} closed={!open} /> : null;
   };
   const completeLabel = todo.kind === "concern" ? t("todos.report_concern_action") : t("todos.complete");
   const hasChildSummary = Boolean(todo.child_summary && todo.child_summary.total > 0);

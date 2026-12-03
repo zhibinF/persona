@@ -121,6 +121,15 @@ func checkProjectWorkflow(t *testing.T, database *db.DB, assigned bool) {
 	if len(stalled) != 1 || !stalled[0].WaitingForModel || stalled[0].Cursor != 0 {
 		t.Fatalf("unread evidence after failure: %+v", stalled)
 	}
+	// The real worker finished even though the recorder is still throttled.
+	f.setSessions(worker.MachineID, proto.Session{MachineID: worker.MachineID, SessionID: worker.SessionID, State: proto.StateIdle, Status: proto.StatusDone})
+	if err := s.observeProjectWorker(ctx, todoNow(s, card.ID), worker, projectTestModel("unavailable")); err != nil {
+		t.Fatal(err)
+	}
+	reported := todoNow(s, card.ID).Recorders[0]
+	if reported.State != "delivered" || reported.ReplySeq != 1 || reported.Cursor != 0 || !reported.WaitingForModel {
+		t.Fatalf("delivery lost or timeline skipped: %+v", reported)
+	}
 	for range 2 {
 		if err := s.observeProjectWorker(ctx, todoNow(s, card.ID), worker, model); err != nil {
 			t.Fatal(err)

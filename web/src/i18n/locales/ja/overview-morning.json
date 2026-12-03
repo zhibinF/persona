@@ -2,6 +2,7 @@
   "head_done_other": "昨日から {n} 件完了",
   "head_meetings_other": "今日は会議が {n} 件",
   "head_follow_other": "フォローアップ {n} 件",
+  "head_running_other": "進行中の ToDo {n} 件",
   "head_quiet": "今日の予定はありません。ゆっくり始めましょう",
   "head_separator": "、",
   "failed_other": "{count} 件が実行されませんでした",

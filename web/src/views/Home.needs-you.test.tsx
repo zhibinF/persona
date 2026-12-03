@@ -44,6 +44,19 @@ const { t } = await import("../i18n");
 const at = "2026-12-01T10:00:00Z";
 
 describe("Home cross-direction needs_user decisions", () => {
+  it("links an undated running card and stops counting it when the owner is needed", () => {
+    const todo: Todo = { id: "cli", title: "Update CLI tools", created_at: at, updated_at: at,
+      view: { phase: "working", section: "working", reason: "agent_running", rank: 0 } };
+    fake.todos = [todo];
+    try {
+      const html = renderToStaticMarkup(<Home onToggleSidebar={() => {}} />);
+      expect(html).toContain(">Update CLI tools</a>");
+      expect(html).not.toContain(t("overview-morning.head_quiet"));
+      fake.todos = [{ ...todo, view: { phase: "needs_you", section: "needs_you", reason: "owner_decides", rank: 0 } }];
+      expect(renderToStaticMarkup(<Home onToggleSidebar={() => {}} />)).not.toContain(">Update CLI tools</a></li>");
+    } finally { fake.todos = []; }
+  });
+
   it("surfaces cross-direction needs_user to-do decisions in Overview with direction label and waiting count", async () => {
     await loadPages();
     fake.interactions = [];

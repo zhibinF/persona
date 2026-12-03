@@ -169,7 +169,7 @@ export function Projects({ id, onToggleSidebar }: { id?: string; onToggleSidebar
                   void refreshTodos();
                 }}
               >
-                {t("common.retry")}
+                {t("app.retry")}
               </Button>
             </p>
           )}
@@ -187,14 +187,16 @@ export function Projects({ id, onToggleSidebar }: { id?: string; onToggleSidebar
               <div className={section}>
                 {(suggestions ? proposed : managed).map((p) => {
                   const cards = grouped.get(p.id) ?? [];
-                  const waiting = cards.filter(
+                  const open = cards.filter((c) => !c.done_at);
+                  const done = cards.length - open.length;
+                  const waiting = open.filter(
                     (c) =>
                       c.project_status === "delivered" ||
                       c.project_status === "blocked" ||
                       c.project_status === "start_failed" ||
                       c.view?.section === "needs_you",
                   ).length;
-                  const working = cards.filter((c) =>
+                  const working = open.filter((c) =>
                     c.project_status ? c.project_status === "working" : c.view?.section === "working",
                   ).length;
                   return (
@@ -212,7 +214,8 @@ export function Projects({ id, onToggleSidebar }: { id?: string; onToggleSidebar
                           {todosReady && (
                             <span className="text-meta text-ink-2">
                               {t("todos.project_counts", {
-                                total: cards.filter((c) => !c.done_at).length,
+                                total: open.length,
+                                done: more ? t("todos.project_loaded_done", { n: done }) : done,
                                 working,
                                 waiting,
                               })}

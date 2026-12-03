@@ -134,6 +134,7 @@ export interface ProjectRecorder {
   session: string;
   state: ProjectTaskState;
   next?: string;
+  next_at?: string;
   notes?: { seq: number; at: string; kind: "progress" | "decision" | "blocker" | "delivery"; text: string }[];
 }
 
