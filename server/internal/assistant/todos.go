@@ -58,15 +58,17 @@ type TodoAgent struct {
 }
 
 type Todo struct {
-	ProjectStatus   string            `json:"project_status,omitempty"`
-	ProjectWorkflow bool              `json:"project_workflow,omitempty"`
-	Recorders       []projectRecorder `json:"project_recorders,omitempty"`
-	ID              string            `json:"id"`
-	Title           string            `json:"title"`
-	Notes           string            `json:"notes"`
-	DoneAt          *time.Time        `json:"done_at"`
-	CreatedAt       time.Time         `json:"created_at"`
-	UpdatedAt       time.Time         `json:"updated_at"`
+	ProjectStatus     string `json:"project_status,omitempty"`
+	ProjectStartError string `json:"project_start_error,omitempty"`
+	projectAttempt    projectAttempt
+	ProjectWorkflow   bool              `json:"project_workflow,omitempty"`
+	Recorders         []projectRecorder `json:"project_recorders,omitempty"`
+	ID                string            `json:"id"`
+	Title             string            `json:"title"`
+	Notes             string            `json:"notes"`
+	DoneAt            *time.Time        `json:"done_at"`
+	CreatedAt         time.Time         `json:"created_at"`
+	UpdatedAt         time.Time         `json:"updated_at"`
 	// Origin: the assistant conversation that opened it as a task; PlanID: the plan it came from (#930,
 	// docs/assistant/unified-entry.md). Empty for a todo made by hand.
 	Origin string `json:"origin,omitempty"`
@@ -502,6 +504,23 @@ func (s *Service) loadTodosLocked(ctx context.Context) error {
 		}
 	}
 
+	// Recover the last launch outcome from the same durable plans that store the
+	// worker assignment. Older managers kept a failed attempt only on that plan.
+	origins := make(map[string]bool)
+	for _, card := range tmap {
+		if !projectTaskID(card.ID) || card.DoneAt != nil || card.Origin == "" || origins[card.Origin] {
+			continue
+		}
+		origins[card.Origin] = true
+		plans, err := s.conversationPlans(ctx, card.Origin)
+		if err != nil {
+			return err
+		}
+		for _, plan := range plans {
+			applyProjectAttempts(tmap, plan)
+		}
+	}
+
 	b.todos = tmap
 	b.childrenByTodo, b.closedByRelation = nil, nil
 	for _, todo := range tmap {
@@ -899,6 +918,7 @@ func copyTodoLocked(t *Todo) Todo {
 func formatTodo(t Todo) Todo {
 	t.ProjectWorkflow = projectTaskID(t.ID)
 	if t.ProjectWorkflow {
+		t.ProjectStartError = pendingProjectStartError(t)
 		t.ProjectStatus = projectStatus(t)
 	}
 	out := t
@@ -1364,8 +1384,8 @@ func (s *Service) todoRoutes() {
 			return
 		}
 		var resTodo Todo
-		if in.ProjectWorkflow && (!fullRole(r) || plan.Project == nil || *plan.Project == "" || kind != "" || core) {
-			apierr.Write(w, http.StatusBadRequest, errors.New("a project card requires an owner and a project"))
+		if in.ProjectWorkflow && (!fullRole(r) || kind != "" || core) {
+			apierr.Write(w, http.StatusBadRequest, errors.New("this card requires an owner and an ordinary to-do"))
 			return
 		}
 		if plan.Project != nil && *plan.Project != "" && fullRole(r) {
@@ -1383,7 +1403,7 @@ func (s *Service) todoRoutes() {
 				return
 			}
 		}
-		if in.ProjectWorkflow {
+		if in.ProjectWorkflow || (projectTasksEnabled() && fullRole(r) && !core && kind == "" && s.settings(r.Context()).Main != "") {
 			row := newPlannedTodo(title, strings.TrimSpace(in.Notes), plan)
 			row.ID, row.Origin, row.Images = "todo_sp_"+randomHex(8), s.settings(r.Context()).Main, images
 			resTodo, err = s.insertTodo(r.Context(), row, bindings)

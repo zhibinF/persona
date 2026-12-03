@@ -638,6 +638,14 @@ func (s *Service) movePlanVersion(ctx context.Context, p *TaskPlan, from string,
 }
 
 func (s *Service) publishTaskPlan(ctx context.Context, p *TaskPlan) {
+	if p.State == planStarted {
+		s.todos.mu.Lock()
+		changed := applyProjectAttempts(s.todos.todos, p)
+		s.todos.mu.Unlock()
+		if changed {
+			s.todosChanged(ctx)
+		}
+	}
 	s.broadcastEvent(ctx, assistantwire.TaskPlanEvent[*TaskPlan]{Type: assistantwire.TaskPlanChanged, Plan: s.planWithSpace(ctx, p)})
 }
 

@@ -113,6 +113,9 @@ func (s *Service) toolKB(ctx context.Context, name string, args json.RawMessage)
 		for _, x := range items {
 			fmt.Fprintf(&b, "- %s · %s [%s 相关%d] %s %s%s", x.ID, x.Name, orDash(x.Importance), x.Relevance,
 				strings.Join(x.Tags, ","), x.Extra, prefix(" — ", x.OneLine))
+			if a.Kind == kb.KindProject && projectTasksEnabled() {
+				fmt.Fprintf(&b, " [owner_managed=%t]", x.OwnerManaged)
+			}
 			writeProjectReview(&b, lang, x.ProjectMode, x.Freshness, x.Sources, true)
 			b.WriteByte('\n')
 		}

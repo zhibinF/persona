@@ -17,7 +17,7 @@ import (
 	"github.com/nwverse/persona/server/internal/deeplink"
 	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/identity"
-	"github.com/nwverse/persona/server/internal/prompts"
+
 	"github.com/nwverse/persona/server/internal/proto"
 )
 
@@ -85,7 +85,7 @@ func (s *Service) taskPlanFrom(ctx context.Context, machine, sessionID string, a
 			t.PlanTask.ReuseTodo = strings.TrimSpace(t.TodoID)
 			if projectTasksEnabled() && s.isMain(ctx, sessionID) || projectTaskID(t.PlanTask.ReuseTodo) {
 				if !projectTaskID(t.PlanTask.ReuseTodo) || t.Continues != "" || strings.TrimSpace(t.Machine) == "" || strings.TrimSpace(t.Cwd) == "" || len(cleanDoneWhen(t.DoneWhen)) == 0 {
-					return "", errors.New("create a project to-do first, then propose its todo_id, machine, cwd and acceptance criteria")
+					return "", errors.New("create a to-do first (project is optional), then propose its todo_id, machine, cwd and acceptance criteria")
 				}
 				if err := s.ensureTodosLoaded(ctx); err != nil {
 					return "", err
@@ -102,9 +102,8 @@ func (s *Service) taskPlanFrom(ctx context.Context, machine, sessionID string, a
 					t.Goal = t.Title
 				}
 				t.Project = card.Project
-				if card.Notes != "" {
-					t.Prompt = prompts.ProjectAssignment(card.Notes, t.Prompt)
-				}
+				// The worker gets its self-contained assignment. Card notes may also contain
+				// earlier owner discussion or instructions about proposing this start.
 			}
 			t.PlanTask.Parent = "" // the hub's, set only for a task leader's workers
 			t.PlanTask.Supervisor = lead

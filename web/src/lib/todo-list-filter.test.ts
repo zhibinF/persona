@@ -61,8 +61,13 @@ describe("the list's filter by due date", () => {
     expect(matchesListFilter(sunday, "week", NOW, MONDAY)).toBe(true);
   });
 
+  it("filters unassigned to-dos independently of their due date or workers", () => {
+    expect(matchesListFilter(todo("loose", { due_date: "2026-11-15" }), "no_project", NOW)).toBe(true);
+    expect(matchesListFilter(todo("filed", { project: "example" }), "no_project", NOW)).toBe(false);
+  });
+
   it("counts what each filter would show", () => {
-    expect(listFilterCounts(LIST, NOW, MONDAY)).toEqual({ all: 12, no_due: 2, today: 4, week: 6, month: 9, stale: 0 });
+    expect(listFilterCounts(LIST, NOW, MONDAY)).toEqual({ all: 12, no_project: 12, no_due: 2, today: 4, week: 6, month: 9, stale: 0 });
   });
 });
 

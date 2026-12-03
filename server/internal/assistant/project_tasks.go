@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,7 @@ func (s *Service) projectCardReceipt(ctx context.Context, t Todo, self string) (
 	if _, err := s.appendFeedOnce(ctx, "project-card:"+t.ID, self, feedTask, t.ID, nil); err != nil {
 		return "", err
 	}
-	return "Project to-do saved. No new Agent started. To propose an execution, use task_plan with todo_id " + t.ID + ": " + t.Title, nil
+	return "To-do saved. No new Agent started. To propose an execution, use task_plan with todo_id " + t.ID + ": " + t.Title, nil
 }
 
 func (s *Service) confirmProjectMessage(ctx context.Context, machine, self string, t Todo, sid, text string, args json.RawMessage) error {
@@ -274,11 +275,61 @@ func (s *Service) notifyProjectDelivery(ctx context.Context, t Todo, r projectRe
 	return err
 }
 
+// A start failure belongs to an execution attempt. It must not close its card
+// or release another worker. Run epochs fence older attempts on the same card.
+type projectAttempt struct {
+	run, reopen          int64
+	planCreated, updated time.Time
+}
+
+func applyProjectAttempts(cards map[string]*Todo, p *TaskPlan) bool {
+	if p.State != planStarted {
+		return false
+	}
+	changed := false
+	for _, task := range p.Tasks {
+		if !projectTaskID(task.TodoID) || task.Skipped {
+			continue
+		}
+		card := cards[task.TodoID]
+		if card == nil {
+			continue
+		}
+		next := projectAttempt{planCreated: p.CreatedAt, updated: p.UpdatedAt}
+		if task.run != nil {
+			next.run, next.reopen = task.run.RunEpoch, task.run.ReopenEpoch
+		}
+		prev := card.projectAttempt
+		if n := cmp.Or(cmp.Compare(next.reopen, prev.reopen), cmp.Compare(next.run, prev.run), next.planCreated.Compare(prev.planCreated), next.updated.Compare(prev.updated)); n < 0 {
+			continue
+		}
+		reason, _, _ := strings.Cut(task.Error, "\n")
+		reason = clip(strings.TrimSpace(reason), 500)
+		changed = changed || reason != card.ProjectStartError
+		card.projectAttempt, card.ProjectStartError = next, reason
+	}
+	return changed
+}
+
 func openProjectStatus(t Todo) string {
 	if !projectTaskID(t.ID) || t.DoneAt != nil || t.Cancelled() || t.SomedayUntil != nil {
 		return ""
 	}
 	return projectStatus(t)
+}
+
+// A later linked worker, including a handoff outside task_plan, supersedes an
+// earlier failed launch. The plan keeps the historical error.
+func pendingProjectStartError(t Todo) string {
+	if t.ProjectStartError == "" || t.DoneAt != nil || (t.ReopenedAt != nil && t.ReopenedAt.After(t.projectAttempt.updated)) {
+		return ""
+	}
+	for _, worker := range t.Agents {
+		if worker.LinkedAt.After(t.projectAttempt.updated) && worker.StartError == "" {
+			return ""
+		}
+	}
+	return t.ProjectStartError
 }
 
 func projectStatus(t Todo) string {
@@ -299,6 +350,9 @@ func projectStatus(t Todo) string {
 		} else if status == "ready" {
 			status = "delivered"
 		}
+	}
+	if pendingProjectStartError(t) != "" {
+		return "start_failed"
 	}
 	return status
 }

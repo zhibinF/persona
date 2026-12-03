@@ -139,7 +139,8 @@ export interface ProjectRecorder {
 
 export interface Todo {
   project_workflow?: boolean;
-  project_status?: ProjectTaskState;
+  project_status?: ProjectTaskState | "start_failed";
+  project_start_error?: string;
   project_recorders?: ProjectRecorder[];
   /** The current Agent result's reporting status, supplied by the hub. */
   result_report?: TaskResultReport;

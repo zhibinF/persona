@@ -572,7 +572,7 @@ export function TodoDetail({
   const v2MetaItems: ReactNode[] = [];
   if (todosV2 === true) {
     v2MetaItems.push(
-      <span key="status" className={cx("inline-flex h-5.5 items-center gap-1.5 rounded-md px-2 text-label font-semibold", projectState ? "bg-hover text-ink-2" : toneClass)}>
+      <span key="status" title={todo.project_start_error} className={cx("inline-flex h-5.5 items-center gap-1.5 rounded-md px-2 text-label font-semibold", projectState ? "bg-hover text-ink-2" : toneClass)}>
         {!projectState && <StatusMark state={dotState} size="sm" />}
         <span data-testid="todo-detail-status">{stateLabel}</span>
       </span>,
@@ -979,9 +979,9 @@ export function TodoDetail({
           {t("todos.cancelled_reason", { reason: cancellationReason(todo) })}
         </p>
       )}
-      {failedStart && (
+      {(failedStart || (open && todo.project_start_error)) && (
         <p className="mt-2 text-meta leading-[1.6] text-red" data-testid="todo-detail-start-failed">
-          {t("todos.start_failed", { error: todo.start_error ?? "" })}
+          {t("todos.start_failed", { error: todo.project_start_error || todo.start_error || "" })}
         </p>
       )}
       {failedTask?.error_code === "shell_waiting" && <Suspense fallback={null}><ShellQuestion todo={todo} task={failedTask} className="mt-3" /></Suspense>}

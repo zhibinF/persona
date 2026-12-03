@@ -490,10 +490,11 @@ func (s *Service) startPlanWithReleaseOptions(ctx context.Context, id string, ed
 			}
 			return nil, err
 		}
+		s.broadcastEvent(ctx, assistantwire.TaskPlanEvent[*TaskPlan]{Type: assistantwire.TaskPlanChanged, Plan: s.planWithSpace(ctx, p)})
 	} else {
 		s.signalPlannedWriteConflicts(ctx, p)
+		s.publishTaskPlan(ctx, p)
 	}
-	s.broadcastEvent(ctx, assistantwire.TaskPlanEvent[*TaskPlan]{Type: assistantwire.TaskPlanChanged, Plan: s.planWithSpace(ctx, p)})
 	// Pre-claim workspaces that have a later queued sibling in this same plan so deterministic FIFO order holds
 	// before goroutines reach admitTaskWorkspace.
 	for i := range p.Tasks {
@@ -970,7 +971,7 @@ func (s *Service) takeTodoForTask(ctx context.Context, planID, conversation stri
 	}
 	if projectTaskID(id) {
 		todo, err := s.taskTodoForConversation(conversation, id)
-		if err == nil && (todo.DoneAt != nil || todo.Project == "" || todo.Project != task.Project) {
+		if err == nil && (todo.DoneAt != nil || todo.Project != task.Project) {
 			err = errors.New("the project to-do changed; prepare another plan")
 		}
 		if err != nil {

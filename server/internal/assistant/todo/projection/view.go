@@ -54,7 +54,7 @@ func View(f Facts, now time.Time) assistantwire.TodoSummary {
 func place(f *Facts, now time.Time) placement {
 	r := read(f, now)
 	p := r.place()
-	if f.Canonical == nil && !f.ProjectNeedsOwner {
+	if f.Canonical == nil && !f.ProjectNeedsOwner && f.ProjectStartError == "" {
 		p.NextChangeAt = nextChange(f, now, p.TodoSummary)
 	}
 	return p
@@ -62,6 +62,12 @@ func place(f *Facts, now time.Time) placement {
 
 // place is used when rendering a related row without its next change.
 func (r *reading) place() placement {
+	if r.f.ProjectStartError != "" {
+		p := r.at(assistantwire.TodoPhaseNeedsYou, assistantwire.TodoListSectionNeedsYou, assistantwire.TodoReasonFailedStart)
+		p.Line, p.Since = line(assistantwire.TodoLineKeyFailedStart, "error", r.f.ProjectStartError), utc(r.last)
+		p.boardSection = string(p.Section)
+		return p
+	}
 	if r.f.ProjectNeedsOwner {
 		p := r.at(assistantwire.TodoPhaseNeedsYou, assistantwire.TodoListSectionNeedsYou, assistantwire.TodoReasonOwnerDecides)
 		p.Line, p.Since = line(assistantwire.TodoLineKeyDecision), utc(r.last)
@@ -69,7 +75,11 @@ func (r *reading) place() placement {
 		return p
 	}
 	if r.f.Canonical != nil {
-		return r.canonicalPlace()
+		p := r.canonicalPlace()
+		if r.f.ProjectUnstarted && p.Reason == assistantwire.TodoReasonAgentRunning {
+			return r.rest()
+		}
+		return p
 	}
 	return r.legacyPlace()
 }

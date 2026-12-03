@@ -7,12 +7,12 @@ import { addDays, startOfDay, startOfWeek, weekStartDay } from "./todo-calendar"
 import { hasActiveAgentWork, lastActivity, triage, type TriageGroup, type TriageSection } from "./todo-triage";
 import { isCancelled, isOverdue, todoDueBy, todoDueDay, type SessionLookup, type Todo } from "./todos";
 
-export type TodoListFilter = "all" | "no_due" | "today" | "week" | "month" | "stale";
+export type TodoListFilter = "all" | "no_project" | "no_due" | "today" | "week" | "month" | "stale";
 export type TodoListSort = "recent" | "due" | "priority";
 export type TodoKindFilter = "all" | "todos" | "tasks";
 
-export const TODO_LIST_FILTERS: readonly TodoListFilter[] = ["all", "no_due", "today", "week", "month"];
-export const TODO_LIST_FILTERS_V2: readonly TodoListFilter[] = ["all", "no_due", "today", "week", "month", "stale"];
+export const TODO_LIST_FILTERS: readonly TodoListFilter[] = ["all", "no_project", "no_due", "today", "week", "month"];
+export const TODO_LIST_FILTERS_V2: readonly TodoListFilter[] = ["all", "no_project", "no_due", "today", "week", "month", "stale"];
 export const TODO_LIST_SORTS: readonly TodoListSort[] = ["recent", "due", "priority"];
 export const TODO_KIND_FILTERS: readonly TodoKindFilter[] = ["all", "todos", "tasks"];
 
@@ -193,6 +193,7 @@ function span(filter: "today" | "week" | "month", now: number, first: number): [
  *  to-dos already overdue; a done one counts only by its own due date. */
 export function matchesListFilter(todo: Todo, filter: TodoListFilter, now: number, first = weekStartDay(), stale?: StaleContext): boolean {
   if (filter === "all") return true;
+  if (filter === "no_project") return !todo.project;
   if (filter === "stale") return isTodoStale(todo, now, stale);
   const due = todoDueStart(todo);
   if (filter === "no_due") return due === undefined;
@@ -205,7 +206,7 @@ export function matchesListFilter(todo: Todo, filter: TodoListFilter, now: numbe
 /** How many to-dos each filter would show (the menu says it beside each). */
 export function listFilterCounts(todos: Todo[], now: number, first = weekStartDay(), stale?: StaleContext): Record<TodoListFilter, number> {
   const effectiveStale = stale ?? { childrenByParent: buildChildrenByParent(todos) };
-  const out = { all: 0, no_due: 0, today: 0, week: 0, month: 0, stale: 0 } as Record<TodoListFilter, number>;
+  const out = { all: 0, no_project: 0, no_due: 0, today: 0, week: 0, month: 0, stale: 0 } as Record<TodoListFilter, number>;
   for (const f of TODO_LIST_FILTERS_V2) out[f] = todos.filter((td) => matchesListFilter(td, f, now, first, effectiveStale)).length;
   return out;
 }

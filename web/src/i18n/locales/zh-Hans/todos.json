@@ -1,4 +1,6 @@
 {
+  "filter_no_project": "未归属",
+  "project_state_start_failed": "启动失败，待你处理",
   "project_selection_confirms": "在这里新建待办会将这个项目加入「我的项目」。",
   "project_new": "新建项目",
   "project_new_todo": "新建待办",

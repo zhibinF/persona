@@ -191,6 +191,7 @@ export function Projects({ id, onToggleSidebar }: { id?: string; onToggleSidebar
                     (c) =>
                       c.project_status === "delivered" ||
                       c.project_status === "blocked" ||
+                      c.project_status === "start_failed" ||
                       c.view?.section === "needs_you",
                   ).length;
                   const working = cards.filter((c) =>

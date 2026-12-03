@@ -15,10 +15,11 @@ import (
 )
 
 func TestProjectWorkflowOwnerStart(t *testing.T) {
-	t.Run("memory", func(t *testing.T) { checkProjectWorkflow(t, nil) })
-	t.Run("postgres", func(t *testing.T) { checkProjectWorkflow(t, todoTestDB(t)) })
+	t.Run("memory", func(t *testing.T) { checkProjectWorkflow(t, nil, true) })
+	t.Run("unassigned", func(t *testing.T) { checkProjectWorkflow(t, nil, false) })
+	t.Run("postgres", func(t *testing.T) { checkProjectWorkflow(t, todoTestDB(t), false) })
 }
-func checkProjectWorkflow(t *testing.T, database *db.DB) {
+func checkProjectWorkflow(t *testing.T, database *db.DB, assigned bool) {
 	t.Setenv("PERSONA_PROJECT_TASKS", "1")
 	f := newFakeHub().withMachine()
 	f.sessions["box"] = nil
@@ -39,20 +40,21 @@ func checkProjectWorkflow(t *testing.T, database *db.DB) {
 	}
 	setSettings(t, s, func(cfg *Settings) { cfg.Main = "conv1"; cfg.MachineID = "server" })
 	ctx := context.Background()
-	if _, err := s.toolTodoCreate(ctx, "server", "conv1", json.RawMessage(`{"title":"Release notes"}`)); err == nil {
-		t.Fatal("missing project accepted")
+	args := map[string]string{"title": "Release notes", "notes": "Cover all changes. Old card note: ask the owner to click Start."}
+	if assigned {
+		if _, err := kbEng(t, s).Apply(kb.KindProject, "Example", kb.Update{Name: "Example", Kind: "long"}); err != nil {
+			t.Fatal(err)
+		}
+		args["project"] = "Example"
 	}
-	if _, err := kbEng(t, s).Apply(kb.KindProject, "Example", kb.Update{Name: "Example", Kind: "long"}); err != nil {
-		t.Fatal(err)
-	}
-	raw := json.RawMessage(`{"title":"Release notes","project":"Example","notes":"Context and acceptance: cover all changes."}`)
+	raw, _ := json.Marshal(args)
 	for range 2 {
 		if _, err := s.toolTodoCreate(ctx, "server", "conv1", raw); err != nil {
 			t.Fatal(err)
 		}
 	}
 	card := onlyTodo(s)
-	if !projectTaskID(card.ID) || card.Project == "" || len(card.Agents) != 0 || card.Supervision != nil {
+	if !projectTaskID(card.ID) || (card.Project != "") != assigned || len(card.Agents) != 0 || card.Supervision != nil {
 		t.Fatalf("draft: %+v", card)
 	}
 	if _, err := s.runTool(ctx, "server", "conv1", "agent_start", json.RawMessage("{}")); err == nil {
@@ -71,6 +73,13 @@ func checkProjectWorkflow(t *testing.T, database *db.DB) {
 			t.Fatalf("did not wait for owner: %s", result)
 		}
 		id := strings.Fields(result)[1]
+		plan, err := s.loadPlan(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan.Tasks[0].Project != card.Project || strings.Contains(plan.Tasks[0].Prompt, "click Start") {
+			t.Fatalf("worker assignment leaked dispatch instructions or changed project: %+v", plan.Tasks[0])
+		}
 		if _, err := s.startPlan(ctx, id, nil, false); err == nil {
 			t.Fatal("automatic start accepted")
 		}
@@ -81,7 +90,9 @@ func checkProjectWorkflow(t *testing.T, database *db.DB) {
 		if w.Code != 200 {
 			t.Fatalf("owner start: %d %s", w.Code, w.Body)
 		}
-		waitFor(t, "new worker linked", func() bool { return len(todoNow(s, card.ID).Agents) == i+1 })
+		waitFor(t, "worker linked and start settled", func() bool {
+			return len(todoNow(s, card.ID).Agents) == i+1 && !s.taskStartOnWay(card.ID)
+		})
 		if again := request(s, "POST", "/api/v1/task-plans/"+id+"/start", "{}"); again.Code != 200 {
 			t.Fatalf("duplicate confirm: %s", again.Body)
 		}
@@ -224,5 +235,36 @@ func TestProjectWorkflowRecorder(t *testing.T) {
 	card.DoneAt = nil
 	if projectStatus(card) != "delivered" {
 		t.Fatal("both workers delivered")
+	}
+}
+
+func TestProjectWorkflowFailedStart(t *testing.T) {
+	now := time.Now().UTC()
+	card := &Todo{ID: "todo_sp_failure", Origin: "main", CreatedAt: now}
+	rows := map[string]*Todo{card.ID: card}
+	plan := &TaskPlan{State: planStarted, CreatedAt: now, UpdatedAt: now, Tasks: []PlanTask{{TodoID: card.ID, Error: "launch refused", run: &db.TodoRun{RunEpoch: 1}}}}
+	if !applyProjectAttempts(rows, plan) || projectStatus(*card) != "start_failed" || card.DoneAt != nil {
+		t.Fatalf("failed start %+v", card)
+	}
+	listed := listedTodo{Todo: *card}
+	section, _ := classifyBoardSection(listed)
+	f := projectionFacts(listed, nil, time.UTC)
+	f.Canonical = &assistantwire.TodoDisplayState{Lifecycle: "open", Section: "working"}
+	v := projection.View(f, now)
+	if section != boardSectionNeedsYou || v.Section != assistantwire.TodoListSectionNeedsYou || v.Reason != assistantwire.TodoReasonFailedStart {
+		t.Fatalf("wrong failure placement %+v", v)
+	}
+	card.Agents = []TodoAgent{{MachineID: "box", SessionID: "later", LinkedAt: now.Add(time.Hour)}}
+	card.Recorders = []projectRecorder{{Machine: "box", Session: "later", State: "blocked"}}
+	if got := formatTodo(*card); got.ProjectStatus != "blocked" || got.ProjectStartError != "" {
+		t.Fatalf("old failure masked later worker: %+v", got)
+	}
+	card.Agents, card.Recorders = nil, nil
+	older := *plan
+	older.Tasks = append([]PlanTask{}, plan.Tasks...)
+	plan.Tasks[0].run = &db.TodoRun{RunEpoch: 2}
+	plan.Tasks[0].Error = ""
+	if !applyProjectAttempts(rows, plan) || applyProjectAttempts(rows, &older) || projectStatus(*card) != "ready" {
+		t.Fatal("a stale failure survived a retry")
 	}
 }

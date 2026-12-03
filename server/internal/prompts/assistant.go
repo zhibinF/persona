@@ -1346,7 +1346,3 @@ func RenderSegmentSummary(language string) string {
 func ProjectRecorder(preferences string) string {
 	return render("assistant/project_recorder", preferences)
 }
-
-func ProjectAssignment(notes, assignment string) string {
-	return render("assistant/project_assignment", struct{ Notes, Assignment string }{notes, assignment})
-}

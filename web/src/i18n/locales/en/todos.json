@@ -1,4 +1,6 @@
 {
+  "filter_no_project": "No project",
+  "project_state_start_failed": "Failed to start · needs you",
   "project_selection_confirms": "Creating a to-do adds this project to My projects.",
   "project_new": "New project",
   "project_new_todo": "New to-do",

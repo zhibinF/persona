@@ -192,6 +192,9 @@ func (s *Service) toolTodoGet(ctx context.Context, machine, self string, args js
 	if t.StartError != "" {
 		fmt.Fprintf(&b, "failed to start: %s\n", clip(oneLine(t.StartError), 200))
 	}
+	if t.ProjectStartError != "" && openProjectStatus(t) == "start_failed" {
+		fmt.Fprintf(&b, "Last execution failed to start: %s. The card remains open. Propose a new task_plan with this todo_id when the owner asks to retry.\n", t.ProjectStartError)
+	}
 	if t.ExternalRun != nil {
 		fmt.Fprintf(&b, "external run: %s/%s %s", t.ExternalRun.Source, clip(oneLine(string(t.ExternalRun.RunID)), 160), t.ExternalRun.Status)
 		if t.ExternalRun.Summary != "" {
@@ -448,9 +451,6 @@ func (s *Service) toolTodoCreate(ctx context.Context, machine, self string, args
 	row := newPlannedTodo(title, strings.TrimSpace(a.Notes), plan)
 	row.Kind = kind
 	if kind == "" && projectTasksEnabled() && s.isMain(ctx, self) {
-		if row.Project == "" {
-			return "", errors.New("choose an existing project or create it before recording this to-do")
-		}
 		row.ID = "todo_sp_" + randomHex(8)
 		row.Origin = self
 	}

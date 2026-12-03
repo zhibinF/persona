@@ -318,7 +318,7 @@ func isBoardOpenSection(section assistantwire.TodoBoardSectionKey) bool {
 func classifyBoardSection(t listedTodo) (section assistantwire.TodoBoardSectionKey, subOrder int) {
 	if status := openProjectStatus(t.Todo); status != "" {
 		switch status {
-		case "delivered", "blocked":
+		case "start_failed", "delivered", "blocked":
 			return boardSectionNeedsYou, 0
 		case "working":
 			return boardSectionInProgress, 0

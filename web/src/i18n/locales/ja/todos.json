@@ -1,4 +1,6 @@
 {
+  "filter_no_project": "プロジェクト未設定",
+  "project_state_start_failed": "起動失敗・要対応",
   "project_selection_confirms": "To-do を作成すると、このプロジェクトがマイプロジェクトに追加されます。",
   "project_new": "プロジェクトを作成",
   "project_new_todo": "To-do を作成",
