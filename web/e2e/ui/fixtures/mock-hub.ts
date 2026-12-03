@@ -188,6 +188,11 @@ export const test = base.extend<{ openApp: OpenAppFn }>({
           data = { items: [], plans: {}, task_cards: [] };
         } else if (apiPath === "/todos") {
           data = { todos };
+        } else if (/^\/todos\/[^/]+\/repositories$/.test(apiPath)) {
+          data = {
+            schema_version: 1, manager: route.request().headers()["x-persona-manager"],
+            todo_id: decodeURIComponent(apiPath.split("/")[2]), revision: 0, repositories: [],
+          };
         } else if (apiPath === "/extensions/ui") {
           data = { slots: [] };
         } else if (apiPath === "/extensions") {

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { TodoDirectionPicker } from "../../../components/TodoDirectionPicker";
 import { TodoParentPicker } from "../../../components/TodoParentPicker";
 import { t } from "../../../i18n";
@@ -75,7 +75,7 @@ import { TodoDetailActions } from "./TodoDetailActions";
 import { DetailAuditDisclosure, ResponsibleSection, ThreadSection } from "./TodoDetailAudit";
 import { TodoAddPRBlockerForm, TodoDetailFocusBanner } from "./TodoDetailFocusBanner";
 import { TodoDetailHierarchy, useTodoDetailHierarchy } from "./TodoDetailHierarchy";
-import { ProjectRecorders } from "./ProjectRecorders";
+import { ProjectAgentHistory } from "./ProjectAgentHistory";
 import { TodoImages } from "./TodoImages";
 import { TodoPlanEditor } from "./TodoPlanEditor";
 
@@ -423,7 +423,9 @@ export function TodoDetail({
   const look = todoLook(waitRow, status, waitOf(waitRow, status, lookup), projectedStatus, undefined, todosV2 ? repoGatePRLook : undefined);
   const statusLabel = todoSupervisorLabel(todo, status, lookup) ?? look.label;
   // its steps as the hub counts them (#11858), as its row says them
-  const steps = stepsWords(todo, status);
+  const steps = todo.project_workflow ? undefined : stepsWords(todo, status);
+  const projectState = todo.project_workflow && todo.project_status;
+  const stateLabel = projectState ? t(`todos.project_state_${projectState}`) : steps?.label ?? statusLabel;
   const responsible = responsibleOf(todo);
   // The to-do's own PR, parsed once here (the list row and the repository section's fallback share it).
   const legacyPR = prLink(todo.pr_url);
@@ -438,7 +440,7 @@ export function TodoDetail({
 
   const shown = projectedStatus ?? shownStatus(todo, status);
   // the classic page names its state under the title unless it is the plain "Not started", in its tone's color (D-6)
-  const stateShown = !(shown === "not_started" && (steps?.label ?? statusLabel) === TODO_STATUS_INFO.not_started.label);
+  const stateShown = Boolean(projectState) || !(shown === "not_started" && stateLabel === TODO_STATUS_INFO.not_started.label);
   const stateText = {
     red: "text-red",
     green: "text-green",
@@ -466,7 +468,12 @@ export function TodoDetail({
   );
   const hasLinkedAgents = activeAgents.length > 0 || releasedAgents.length > 0;
   // Agents: on v1 a chip while none was ever linked (D-6): Hand to agent while it is open, else the section that says why not
-  const agentsShown = todosV2 === true ? !isPersonalV2 || activeAgents.length > 0 : hasLinkedAgents || agentsOpen;
+  const agentsShown = todosV2 === true ? (!isPersonalV2 && !todo.project_workflow) || activeAgents.length > 0 : hasLinkedAgents || agentsOpen;
+  const agentHistory = (agent: TodoAgent) => {
+    if (!todo.project_workflow || agent.dismissed_at) return null;
+    const record = todo.project_recorders?.find((entry) => entry.machine === agent.machine_id && entry.session === agent.session_id);
+    return record ? <ProjectAgentHistory key={JSON.stringify([todo.id, record.machine, record.session])} record={record} /> : null;
+  };
   const completeLabel = todo.kind === "concern" ? t("todos.report_concern_action") : t("todos.complete");
   const hasChildSummary = Boolean(todo.child_summary && todo.child_summary.total > 0);
   const hasOwnershipData =
@@ -565,9 +572,9 @@ export function TodoDetail({
   const v2MetaItems: ReactNode[] = [];
   if (todosV2 === true) {
     v2MetaItems.push(
-      <span key="status" className={cx("inline-flex h-5.5 items-center gap-1.5 rounded-md px-2 text-label font-semibold", toneClass)}>
-        <StatusMark state={dotState} size="sm" />
-        <span data-testid="todo-detail-status">{steps?.label ?? statusLabel}</span>
+      <span key="status" className={cx("inline-flex h-5.5 items-center gap-1.5 rounded-md px-2 text-label font-semibold", projectState ? "bg-hover text-ink-2" : toneClass)}>
+        {!projectState && <StatusMark state={dotState} size="sm" />}
+        <span data-testid="todo-detail-status">{stateLabel}</span>
       </span>,
     );
     if (activeAgents.length > 0) {
@@ -858,9 +865,9 @@ export function TodoDetail({
             <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-label text-ink-3" data-testid="todo-detail-meta">
               {stateShown && (
                 <>
-                  <span className={cx("inline-flex items-center gap-1.5 font-medium", stateText)}>
-                    <StatusMark state={dotState} size="sm" />
-                    <span data-testid="todo-detail-status">{steps?.label ?? statusLabel}</span>
+                  <span className={cx("inline-flex items-center gap-1.5 font-medium", projectState ? "text-ink-2" : stateText)}>
+                    {!projectState && <StatusMark state={dotState} size="sm" />}
+                    <span data-testid="todo-detail-status">{stateLabel}</span>
                   </span>
                   {steps?.tail && (
                     <>
@@ -1045,9 +1052,9 @@ export function TodoDetail({
 
       {/* Code task stages from the hub. Its PR link is not drawn again here: the repository links below are the one
           place a task's issues and PRs are shown (legacy ones included). */}
-      {todo.project_workflow ? <ProjectRecorders todo={todo} /> : <TodoStageBar stage={todo.stage} stageKind={todo.stage_kind} done={todo.stage_done} className="mt-4" />}
+      {!todo.project_workflow && <TodoStageBar stage={todo.stage} stageKind={todo.stage_kind} done={todo.stage_done} className="mt-4" />}
 
-      {todo.origin && (todosV2 === true ? (hasLinkedAgents && <TaskCompletionCheck todo={todo} compact />) : <TaskCompletionCheck todo={todo} />)}
+      {todo.origin && !todo.project_workflow && (todosV2 === true ? (hasLinkedAgents && <TaskCompletionCheck todo={todo} compact />) : <TaskCompletionCheck todo={todo} />)}
 
       {/* Notes / Description (legacy placement preserved when todos_v2 is off) */}
       {todosV2 !== true && notesBlock}
@@ -1065,7 +1072,7 @@ export function TodoDetail({
         id={todo.id}
         title={todo.title}
         compactEmpty={isWorkGoalV2}
-        hideWhenEmpty={isPersonalV2 && !hasPersonalRepoHistory}
+        hideWhenEmpty={(isPersonalV2 || todo.project_workflow) && !hasPersonalRepoHistory}
         emptyAs={todosV2 !== true ? (add) => (
           <DetailAddChip row={chipRow} order={ADD_CHIP_ORDER.source} label={t("todos.detail_add_source")} hint={t("external-sources.add_binding")} onClick={add} testId="todo-add-chip-source" />
         ) : undefined}
@@ -1083,7 +1090,7 @@ export function TodoDetail({
           repoGate={todosV2 ? todo.repo_gate : undefined}
           hideRepoGateBanner={todosV2 === true}
           compactEmpty={isWorkGoalV2}
-          hideWhenEmpty={isPersonalV2 && !hasPersonalRepoHistory}
+          hideWhenEmpty={(isPersonalV2 || todo.project_workflow) && !hasPersonalRepoHistory}
           emptyAs={todosV2 !== true ? (add) => (
             <DetailAddChip row={chipRow} order={ADD_CHIP_ORDER.repo} label={t("todos.detail_add_repo")} hint={t("task-repositories.agent_hint")} onClick={add} testId="todo-add-chip-repo" />
           ) : undefined}
@@ -1290,7 +1297,7 @@ export function TodoDetail({
                     key={`${agent.machine_id}/${agent.session_id}`}
                     data-testid="todo-agent-card"
                     className={cx(
-                      "flex items-start gap-3 rounded-control border border-line bg-canvas p-3 transition-colors",
+                      "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 rounded-control border border-line bg-canvas p-3 transition-colors",
                       session ? "hover:bg-hover" : "",
                     )}
                   >
@@ -1325,6 +1332,7 @@ export function TodoDetail({
                         />
                       )}
                     </div>
+                    {agentHistory(agent)}
                   </div>
                 );
               })}
@@ -1355,13 +1363,14 @@ export function TodoDetail({
                     return (
                       <div
                         key={`${agent.machine_id}/${agent.session_id}`}
-                        className="flex items-center justify-between rounded-control border border-line/60 bg-hover/40 px-3 py-2 text-[12px] text-ink-3"
+                        className="grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-control border border-line/60 bg-hover/40 px-3 py-2 text-[12px] text-ink-3"
                       >
                         <div className="min-w-0 flex-1">
                           <span className="truncate font-medium text-ink-2">{agent.title || agent.session_id}</span>
                           <div className="text-[11px] text-ink-3">{displaySub}</div>
                         </div>
                         <span className="shrink-0 text-[11px]">{t("todos.left_at", { time: ago(agent.released_at ?? undefined) })}</span>
+                        {agentHistory(agent)}
                       </div>
                     );
                   })}
@@ -1393,9 +1402,8 @@ export function TodoDetail({
                   const mName = machines.find((m) => m.id === agent.machine_id)?.name || agent.machine_id;
                   const displaySub = `${mName} · ${shortPath(agent.cwd)}`;
                   const canInspect = Boolean(agent.machine_id && agent.session_id);
-                  return canInspect ? (
+                  const row = canInspect ? (
                     <button
-                      key={`${agent.machine_id}/${agent.session_id}`}
                       type="button"
                       data-testid="todo-released-agent-open"
                       onClick={() => openFromPage({ name: "session", mid: agent.machine_id, sid: agent.session_id })}
@@ -1410,7 +1418,6 @@ export function TodoDetail({
                     </button>
                   ) : (
                     <div
-                      key={`${agent.machine_id}/${agent.session_id}`}
                       className="flex items-center justify-between rounded-control border border-line/60 bg-hover/40 px-3 py-2 text-label text-ink-3"
                     >
                       <div className="min-w-0 flex-1">
@@ -1419,6 +1426,12 @@ export function TodoDetail({
                       </div>
                       <span className="shrink-0 text-submeta whitespace-nowrap">{t("todos.left_at", { time: ago(agent.released_at ?? undefined) })}</span>
                     </div>
+                  );
+                  return (
+                    <Fragment key={`${agent.machine_id}/${agent.session_id}`}>
+                      {row}
+                      {agentHistory(agent)}
+                    </Fragment>
                   );
                 })}
               </div>
