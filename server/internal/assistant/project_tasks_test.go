@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nwverse/persona/server/internal/assistant/todo/projection"
+	"github.com/nwverse/persona/server/internal/assistantwire"
 	"github.com/nwverse/persona/server/internal/db"
 	"github.com/nwverse/persona/server/internal/kb"
 	"github.com/nwverse/persona/server/internal/proto"
@@ -206,6 +208,20 @@ func TestProjectWorkflowRecorder(t *testing.T) {
 	if section, _ := classifyBoardSection(listedTodo{Todo: Todo{ID: "todo_sp_check", Agents: card.Agents, Recorders: card.Recorders}}); section != boardSectionNeedsYou {
 		t.Fatalf("board placement: %s", section)
 	}
+	card.ID = "todo_sp_check"
+	facts := projectionFacts(listedTodo{Todo: card}, nil, time.UTC)
+	for _, canonical := range []*assistantwire.TodoDisplayState{nil, {Lifecycle: "open", Section: "working"}} {
+		facts.Canonical = canonical
+		view := projection.View(facts, at)
+		if view.Section != assistantwire.TodoListSectionNeedsYou || view.Reason != assistantwire.TodoReasonOwnerDecides {
+			t.Fatalf("delivered card in the main conversation: %+v", view)
+		}
+	}
+	card.DoneAt = &at
+	if projectionFacts(listedTodo{Todo: card}, nil, time.UTC).ProjectNeedsOwner {
+		t.Fatal("closed card still waits for owner")
+	}
+	card.DoneAt = nil
 	if projectStatus(card) != "delivered" {
 		t.Fatal("both workers delivered")
 	}

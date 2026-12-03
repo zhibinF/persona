@@ -274,6 +274,13 @@ func (s *Service) notifyProjectDelivery(ctx context.Context, t Todo, r projectRe
 	return err
 }
 
+func openProjectStatus(t Todo) string {
+	if !projectTaskID(t.ID) || t.DoneAt != nil || t.Cancelled() || t.SomedayUntil != nil {
+		return ""
+	}
+	return projectStatus(t)
+}
+
 func projectStatus(t Todo) string {
 	if t.DoneAt != nil {
 		return "done"

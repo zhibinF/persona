@@ -316,8 +316,8 @@ func isBoardOpenSection(section assistantwire.TodoBoardSectionKey) bool {
 // classifyBoardSection maps a listedTodo to a board section and a deterministic
 // sub-section priority, respecting the server-computed todo_view when present.
 func classifyBoardSection(t listedTodo) (section assistantwire.TodoBoardSectionKey, subOrder int) {
-	if projectTaskID(t.ID) && t.DoneAt == nil && !t.Cancelled() && t.SomedayUntil == nil {
-		switch projectStatus(t.Todo) {
+	if status := openProjectStatus(t.Todo); status != "" {
+		switch status {
 		case "delivered", "blocked":
 			return boardSectionNeedsYou, 0
 		case "working":
