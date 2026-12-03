@@ -578,6 +578,9 @@ func (s *Service) startTaskAgent(ctx context.Context, t *PlanTask, retry bool) (
 		s.grantScheduleKind(ctx, id, *t)
 	}
 	prompt := t.Prompt
+	if projectTaskID(t.TodoID) {
+		prompt = i18n.T(s.lang(ctx), "assistant-tasks.worker_on_machine", i18n.Args{"machine": m.ID}) + "\n\n" + prompt
+	}
 	if t.HandoffID != "" {
 		handoff, err := s.getTodoContextHandoff(ctx, t.HandoffID)
 		if err != nil {

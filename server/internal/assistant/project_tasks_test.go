@@ -11,6 +11,7 @@ import (
 	"github.com/nwverse/persona/server/internal/assistant/todo/projection"
 	"github.com/nwverse/persona/server/internal/assistantwire"
 	"github.com/nwverse/persona/server/internal/db"
+	"github.com/nwverse/persona/server/internal/i18n"
 	"github.com/nwverse/persona/server/internal/kb"
 	"github.com/nwverse/persona/server/internal/proto"
 )
@@ -96,6 +97,19 @@ func checkProjectWorkflow(t *testing.T, database *db.DB, assigned bool) {
 		})
 		if again := request(s, "POST", "/api/v1/task-plans/"+id+"/start", "{}"); again.Code != 200 {
 			t.Fatalf("duplicate confirm: %s", again.Body)
+		}
+	}
+	f.mu.Lock()
+	starts := append([]map[string]any(nil), f.starts...)
+	f.mu.Unlock()
+	if len(starts) != 2 {
+		t.Fatalf("expected two worker starts, got %d", len(starts))
+	}
+	for _, start := range starts {
+		prompt, _ := start["prompt"].(string)
+		landing := i18n.T(s.lang(ctx), "assistant-tasks.worker_on_machine", i18n.Args{"machine": "box"})
+		if !strings.HasPrefix(prompt, landing+"\n\n") || strings.Count(prompt, landing) != 1 {
+			t.Fatalf("missing actual worker machine in first message: %q", prompt)
 		}
 	}
 	got := todoNow(s, card.ID)
