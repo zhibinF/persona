@@ -229,7 +229,7 @@ func TestProjectWorkflowRecorder(t *testing.T) {
 		}
 	}
 	card.DoneAt = &at
-	if projectionFacts(listedTodo{Todo: card}, nil, time.UTC).ProjectNeedsOwner {
+	if projection.View(projectionFacts(listedTodo{Todo: card}, nil, time.UTC), at).Reason == assistantwire.TodoReasonOwnerDecides {
 		t.Fatal("closed card still waits for owner")
 	}
 	card.DoneAt = nil

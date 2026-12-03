@@ -28,9 +28,8 @@ import (
 // manager's listedTodo) that the rules read, under the same names, so a listed row decodes straight into it; the
 // fields without JSON come from elsewhere.
 type Facts struct {
-	ProjectUnstarted  bool   `json:"project_unstarted,omitempty"`
+	ProjectStatus     string `json:"project_status,omitempty"`
 	ProjectStartError string `json:"project_start_error,omitempty"`
-	ProjectNeedsOwner bool   `json:"project_needs_owner,omitempty"`
 	// Canonical is present once a writer has materialized the row's state axes.
 	Canonical         *assistantwire.TodoDisplayState `json:"-"`
 	CanonicalWaitTodo *BlockerTodo                    `json:"-"`
