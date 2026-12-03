@@ -183,6 +183,16 @@ func checkProjectWorkflow(t *testing.T, database *db.DB, assigned bool) {
 	if sent != 1 {
 		t.Fatalf("want exactly one worker message, got %d", sent)
 	}
+	if assigned {
+		resp := request(s, "PATCH", "/api/v1/todos/"+card.ID, `{"project":""}`)
+		if resp.Code != 200 {
+			t.Fatalf("clear project: %s", resp.Body)
+		}
+		got := todoNow(s, card.ID)
+		if got.Project != "" || len(got.Agents) != 2 || len(got.Recorders) != 1 {
+			t.Fatalf("unassign lost task state: %+v", got)
+		}
+	}
 	api := request(s, "GET", "/api/v1/todos", "")
 	if api.Code != 200 || !strings.Contains(api.Body.String(), `"project_status":"working"`) || !strings.Contains(api.Body.String(), "Release notes prepared") {
 		t.Fatalf("project card API: %d %s", api.Code, api.Body)
